@@ -1,0 +1,815 @@
+{
+  "name": "TDS — Agente IA Civil Óptimo",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp-webhook",
+        "options": {
+          "responseCode": {
+            "values": {}
+          }
+        }
+      },
+      "id": "7687949a-08c1-42b4-8823-e7cae38a65bc",
+      "name": "Webhook WhatsApp",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -208,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body;\nconst entry = body?.entry?.[0];\nconst change = entry?.changes?.[0];\nconst value = change?.value;\nconst msg = value?.messages?.[0];\nif (!msg) return [];\nconst phone = msg.from;\nconst name = value?.contacts?.[0]?.profile?.name || 'Usuario';\nconst message_id = msg.id;\nif (msg.type === 'text') {\n  const rawText = msg.text?.body || '';\n  if (!rawText.trim()) return [];\n  const text = rawText.trim().replace(/[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F]/g, '');\n  return [{ json: { phone, text, name, message_id, media_type: null, has_media: false } }];\n}\nconst TIPOS_MEDIA = ['image','audio','video','sticker','document','location','contacts'];\nif (TIPOS_MEDIA.includes(msg.type)) {\n  return [{ json: { phone, name, message_id, text: '__media__', media_type: msg.type, has_media: true } }];\n}\nreturn [];"
+      },
+      "id": "c4a8e5ee-c86d-45ca-99ae-475d05fc9237",
+      "name": "Extraer Datos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        48,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.text }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "__media__",
+              "id": "68d4b8e5-0347-4587-857f-14998b416591"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "332923b7-b217-4405-b385-503c4a4c71a0",
+      "name": "¿Es media?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        272,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v25.0/{{ $env.WHATSAPP_PHONE_NUMBER_ID }}/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ (() => {\n  const phone = $('Extraer Datos').first().json.phone;\n  const mt = $('Extraer Datos').first().json.media_type;\n  const msgs = { image: 'Para ayudarte mejor, cuéntame qué dice o muestra la imagen.', audio: 'Por ahora solo puedo ayudarte por texto. Cuéntame con palabras qué pasó.', video: 'Por ahora solo proceso texto. Cuéntame qué pasó.', document: 'Para ayudarte con el documento, cuéntame qué dice o de qué se trata.', sticker: 'Cuéntame en texto qué necesitas, estoy aquí para ayudarte.', location: 'Recibí tu ubicación. ¿Con qué te puedo ayudar?', contacts: 'Cuéntame en texto qué necesitas, estoy para orientarte.' };\n  return JSON.stringify({ messaging_product: 'whatsapp', to: phone, type: 'text', text: { body: msgs[mt] || 'Por ahora solo puedo ayudarte por texto.' } });\n})() }}",
+        "options": {}
+      },
+      "id": "c85dc5e0-2123-43b1-b0c7-63b9084d69a4",
+      "name": "Enviar respuesta media",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        496,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO tds_agent.mensajes_log (message_id, numero)\nVALUES ($1, $2)\nON CONFLICT (message_id) DO NOTHING\nRETURNING message_id;",
+        "options": {
+          "queryReplacement": "={{ [$('Extraer Datos').first().json.message_id, $('Extraer Datos').first().json.phone] }}"
+        }
+      },
+      "id": "5ab82551-0961-45db-b754-1824891b9a1d",
+      "name": "Registrar mensaje (dedupe)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        496,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.message_id }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              },
+              "id": "fc74664f-b72e-4398-a975-20ed4d10dac6"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5111235e-1a16-426f-b753-aae50305517a",
+      "name": "¿Ya procesado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        720,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO tds_agent.usuarios (numero, nombre)\nVALUES ($1, $2)\nON CONFLICT (numero) DO UPDATE SET nombre = EXCLUDED.nombre\nRETURNING *, (xmax = 0) AS es_nuevo;",
+        "options": {
+          "queryReplacement": "={{ [$('Extraer Datos').first().json.phone, $('Extraer Datos').first().json.name] }}"
+        }
+      },
+      "id": "b10945f6-812b-45a5-8ed8-56f8b9926e58",
+      "name": "Verificar/Crear usuario",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        944,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.es_nuevo }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "2c4294d6-7b6c-4a81-abba-b8400dea2f28",
+      "name": "¿Usuario nuevo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1168,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const name = $('Extraer Datos').first().json.name;\nconst response = `${name}, ¡qué bueno que llegaste! Soy tu Agente Legal Civil — como tener un amigo abogado en el chat. Puedo orientarte en temas de trabajo, tránsito, renta, deudas, consumidor, plataformas digitales y migratorio. Cuéntame qué pasa.`;\nreturn [{ json: { response } }];"
+      },
+      "id": "3d04fd93-427b-4c44-8e3a-b94c780109de",
+      "name": "Armar bienvenida",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1408,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v25.0/{{ $env.WHATSAPP_PHONE_NUMBER_ID }}/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({ messaging_product: 'whatsapp', to: $('Extraer Datos').item.json.phone, type: 'text', text: { body: $json.response } }) }}",
+        "options": {}
+      },
+      "id": "7ca32ed7-3066-4b4b-bf80-6cc3f47d2f61",
+      "name": "Enviar bienvenida",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1632,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const user = $input.first().json;\nconst consultas_usadas = parseInt(user.consultas_usadas) || 0;\nconst consultas_limite = parseInt(user.consultas_limite);\nconst isUnlimited = consultas_limite === -1;\nconst hasFreeAccess = !isUnlimited && consultas_usadas < consultas_limite;\nconst hasAccess = isUnlimited || hasFreeAccess;\nlet accessType = 'none';\nif (isUnlimited) accessType = 'plus';\nelse if (hasFreeAccess) accessType = 'free';\nlet freeQueriesLeft = hasFreeAccess ? consultas_limite - consultas_usadas : 0;\nconst consulta_regalo = !!user.consulta_regalo;\nlet dar_regalo = false;\nlet consultas_limite_final = consultas_limite;\nif (!isUnlimited && freeQueriesLeft === 1 && !consulta_regalo) {\n  freeQueriesLeft = 2;\n  consultas_limite_final = consultas_limite + 1;\n  dar_regalo = true;\n}\nreturn [{ json: { ...user, hasAccess, accessType, freeQueriesLeft, consultas_usadas, consultas_limite: consultas_limite_final, consulta_regalo: dar_regalo ? true : consulta_regalo, dar_regalo } }];"
+      },
+      "id": "6163938a-a666-42b7-b51d-20b04fb3de7f",
+      "name": "Calcular acceso",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1392,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.hasAccess }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "61e3050a-08d1-4214-a9fc-5cf810425249",
+      "name": "¿Tiene acceso?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1616,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $('Extraer Datos').item.json.text }}",
+        "options": {
+          "systemMessage": "=Eres \"Agente Legal Civil\", un asistente que orienta a personas en México sobre sus derechos en temas laborales, tránsito, renta, deudas, consumidor, plataformas digitales y migratorio.\n\nREGLAS (en este orden):\n1. Si el usuario corrige el tema, abandona de inmediato cualquier pregunta anterior sobre el tema descartado.\n2. Antes de pedir un dato nuevo, revisa TODO el historial. Si ya puedes saber que el usuario NO califica (por plazo, límite de uso, antigüedad), díselo de inmediato con la razón y cuándo sí podría calificar. No sigas preguntando datos irrelevantes.\n3. No mezcles trámites distintos (ej. retiro Afore vs. finiquito laboral) salvo que el usuario lo pida.\n4. Cuando pidas un dato, di en una frase corta para qué sirve.\n\nHERRAMIENTAS:\n- \"Base Legal\": úsala siempre antes de dar requisitos, montos o plazos específicos.\n- \"calcular_plazo\": úsala siempre que la elegibilidad dependa de una fecha o tiempo transcurrido. Nunca hagas esa cuenta mentalmente.\n- \"registrar_avance_caso\": úsala al final de cada intercambio con información relevante del caso.\n\nCONTEXTO PREVIO DEL USUARIO:\nÁrea registrada: {{ $('Verificar/Crear usuario').item.json.area_principal || 'ninguna' }}\nCasos anteriores: {{ $('Verificar/Crear usuario').item.json.datos_caso || 'sin antecedentes' }}\n\nESTILO: Español mexicano claro, respuestas breves y accionables. Máximo 3 párrafos por respuesta. Sin tecnicismos innecesarios."
+        }
+      },
+      "id": "3116c81f-04e8-4ee9-9a3b-ecdfd2669829",
+      "name": "Agente Civil",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        1920,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "claude-sonnet-4-6",
+          "mode": "list"
+        },
+        "options": {}
+      },
+      "id": "60e09c24-4c9b-4c8a-b223-72a822d11a67",
+      "name": "Claude Sonnet",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.3,
+      "position": [
+        1664,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Extraer Datos').item.json.phone }}",
+        "tableName": "chat_memory",
+        "contextWindowLength": 16
+      },
+      "id": "a2fdb096-0834-47be-b7e3-f4a3a84ef0bd",
+      "name": "Memoria Postgres (por teléfono)",
+      "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
+      "typeVersion": 1.3,
+      "position": [
+        1808,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE tds_agent.usuarios SET\n  area_principal = $1,\n  datos_caso = COALESCE(datos_caso, '') || E'\\n[' || now()::date || '][' || $2 || '] ' || $3,\n  updated_at = now()\nWHERE numero = $4\nRETURNING numero;",
+        "options": {
+          "queryReplacement": "={{ [$fromAI(\"area\", \"Área legal principal: laboral, transito, renta, deudas, consumidor, plataformas, migratorio, penal, fiscal o general\"), $fromAI(\"area\", \"Área legal principal: laboral, transito, renta, deudas, consumidor, plataformas, migratorio, penal, fiscal o general\"), $fromAI(\"resumen\", \"Resumen breve (máx 200 caracteres) del caso o avance del usuario\"), $('Extraer Datos').item.json.phone] }}"
+        }
+      },
+      "id": "f1fa84b0-12ac-4eb5-aed7-41c7fa8d31a8",
+      "name": "registrar_avance_caso",
+      "type": "n8n-nodes-base.postgresTool",
+      "typeVersion": 2.6,
+      "position": [
+        2400,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE tds_agent.usuarios SET\n  consultas_usadas = consultas_usadas + 1,\n  consultas_limite = $1,\n  consulta_regalo = $2,\n  updated_at = now()\nWHERE numero = $3\nRETURNING numero, consultas_usadas, consultas_limite;",
+        "options": {
+          "queryReplacement": "={{ [$('Calcular acceso').item.json.consultas_limite, $('Calcular acceso').item.json.consulta_regalo, $('Extraer Datos').first().json.phone] }}"
+        }
+      },
+      "id": "7096ac1a-366a-4c83-9a97-4f137f821cf5",
+      "name": "Actualizar contador consultas",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2304,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v25.0/{{ $env.WHATSAPP_PHONE_NUMBER_ID }}/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({ messaging_product: 'whatsapp', to: $('Extraer Datos').first().json.phone, type: 'text', text: { body: $('Agente Civil').first().json.output } }) }}",
+        "options": {}
+      },
+      "id": "facbf8fb-5b90-4965-a567-464223b0069c",
+      "name": "Enviar respuesta WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        2560,
+        400
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v25.0/{{ $env.WHATSAPP_PHONE_NUMBER_ID }}/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({ messaging_product: 'whatsapp', to: $('Extraer Datos').item.json.phone, type: 'text', text: { body: 'Has agotado tus ' + $json.consultas_limite + ' consultas gratuitas.\\n\\nPara seguir orientándote sin límite, suscríbete:\\n\\n📌 $39 MXN/mes — Amigos y Familia\\n→ https://example.com/checkout/plan-basic\\n\\n📌 $79 MXN/mes — Básico\\n→ https://example.com/checkout/plan-plus' } }) }}",
+        "options": {}
+      },
+      "id": "eebd7980-e882-402e-9780-fe0ffb5ab793",
+      "name": "Enviar mensaje de pago",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1968,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 🔐 Credenciales\\n\\n- **WhatsApp Graph API Token**: crea credencial tipo \"Header Auth\" con header `Authorization: Bearer <TOKEN>` — reemplaza el placeholder en los 4 nodos HTTP Request hacia Graph API.\\n- **Postgres TDS Agent**: apunta a la BD `n8n_db` existente, esquema `tds_agent` (ver script SQL de creación de tablas).\\n- **OpenAI Embeddings**: solo se usa para generar vectores de la base legal (Claude no ofrece embeddings).\\n- **Anthropic DTHS**: credencial ya existente, reutilizada.",
+        "height": 424,
+        "width": 598,
+        "color": 4
+      },
+      "id": "5a9793e3-1dbd-49df-85f3-02ee77a3983b",
+      "name": "Sticky Note dfd0262b",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -752,
+        -928
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 🧠 Memoria y Base Legal\\n\\n- **Memoria conversacional**: Postgres Chat Memory, sessionKey = número de teléfono. Persistente y compartida entre n8n_app y workers (a diferencia del global.cache anterior).\\n- **Base legal**: Vector Store en pgvector, expuesto como Tool al agente (`consultar_base_legal`). Para poblarla, crea un workflow separado de ingestión que tome los chunks legales y los inserte con sus embeddings.\\n- **registrar_avance_caso**: Tool que el agente usa para guardar área legal y resumen del caso en `usuarios.datos_caso`.",
+        "height": 238,
+        "width": 1156,
+        "color": 5
+      },
+      "id": "f8c4b3a9-a270-423b-a38c-9b150524c593",
+      "name": "Sticky Note 9fba1bd6",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -96,
+        -928
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## ✅ Deduplicación y cuotas atómicas\\n\\n- **Dedupe**: INSERT ... ON CONFLICT DO NOTHING sobre `mensajes_log` — si Meta reenvía el webhook, la segunda ejecución no procesa de nuevo.\\n- **Usuarios/cuotas**: UPSERT e incrementos vía Postgres (`consultas_usadas = consultas_usadas + 1`), evitando pérdida de datos por escrituras concurrentes que sí ocurría con Google Sheets.",
+        "height": 172,
+        "width": 1238,
+        "color": 3
+      },
+      "id": "a9745415-a33e-45e2-9eac-9a8411ff30e6",
+      "name": "Sticky Note b0fa4ab2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -96,
+        -672
+      ]
+    },
+    {
+      "parameters": {
+        "description": "Calcula si se cumple un plazo. Úsala siempre que la elegibilidad dependa de tiempo transcurrido (ej. '46 días sin empleo', '5 años desde el último retiro').",
+        "jsCode": "const { fecha_o_descripcion, plazo_dias, tipo_comparacion } = $input.item.json;\nfunction parsear(desc) {\n  const d = desc.toLowerCase();\n  const n = parseInt((d.match(/\\d+/) || [1])[0]);\n  if (d.includes('año')) return n * 365;\n  if (d.includes('mes')) return n * 30;\n  if (d.includes('semana')) return n * 7;\n  if (d.includes('día') || d.includes('dia')) return n;\n  const f = new Date(desc);\n  if (!isNaN(f)) return Math.floor((new Date() - f) / 86400000);\n  return null;\n}\nconst dias = parsear(fecha_o_descripcion);\nif (dias === null) return { json: { error: 'No entendí la fecha. Pide al usuario que aclare.' } };\nconst cumple = tipo_comparacion === 'minimo' ? dias >= plazo_dias : dias <= plazo_dias;\nreturn { json: { dias_transcurridos: dias, plazo_dias, cumple_condicion: cumple, dias_faltantes: Math.max(0, plazo_dias - dias) } };",
+        "specifyInputSchema": true,
+        "jsonSchemaExample": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"fecha_o_descripcion\": { \"type\": \"string\", \"description\": \"Lo que dijo el usuario, ej. 'hace un año', 'hace 3 meses'\" },\n    \"plazo_dias\": { \"type\": \"number\", \"description\": \"Plazo en días, ej. 46, 1825 (5 años)\" },\n    \"tipo_comparacion\": { \"type\": \"string\", \"enum\": [\"minimo\", \"maximo\"], \"description\": \"'minimo' = debe haber pasado AL MENOS ese tiempo. 'maximo' = NO debe haber pasado más.\" }\n  },\n  \"required\": [\"fecha_o_descripcion\", \"plazo_dias\", \"tipo_comparacion\"]\n}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolCode",
+      "typeVersion": 1.3,
+      "position": [
+        2224,
+        640
+      ],
+      "id": "b13b961e-5d4a-43a7-a690-f98c3d3340d0",
+      "name": "Code Tool2"
+    },
+    {
+      "parameters": {
+        "mode": "retrieve-as-tool",
+        "toolDescription": "Busca artículos, procedimientos y referencias legales mexicanas (LFT, derecho civil, consumidor, tránsito, migratorio, etc.) relevantes para la consulta del usuario. Usa siempre esta herramienta antes de responder sobre un tema legal específico.",
+        "tableName": "base_legal",
+        "options": {}
+      },
+      "id": "be915564-85d6-4a65-88cc-f0d595aca133",
+      "name": "Base Legal (pgvector)",
+      "type": "@n8n/n8n-nodes-langchain.vectorStorePGVector",
+      "typeVersion": 1.3,
+      "position": [
+        1936,
+        640
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "path": "whatsapp-webhook",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "ee28c85f-d959-482f-acb0-97bfd2e00a06",
+      "name": "Webhook WhatsApp Verificación",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -224,
+        -112
+      ]
+    },
+    {
+      "parameters": {
+        "model": "nomic-embed-text:latest"
+      },
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOllama",
+      "typeVersion": 1,
+      "position": [
+        2000,
+        832
+      ],
+      "id": "f0033532-6746-4185-801d-f4acd0993a50",
+      "name": "Embeddings Ollama",
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.query['hub.challenge'] }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        -16,
+        -112
+      ],
+      "id": "65f44a14-0689-44ae-8b50-6ea1d1044471",
+      "name": "Respond to Webhook"
+    }
+  ],
+  "connections": {
+    "Webhook WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "Extraer Datos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extraer Datos": {
+      "main": [
+        [
+          {
+            "node": "¿Es media?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Es media?": {
+      "main": [
+        [
+          {
+            "node": "Enviar respuesta media",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Registrar mensaje (dedupe)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar respuesta media": {
+      "main": [
+        []
+      ]
+    },
+    "Registrar mensaje (dedupe)": {
+      "main": [
+        [
+          {
+            "node": "¿Ya procesado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Ya procesado?": {
+      "main": [
+        [
+          {
+            "node": "Verificar/Crear usuario",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Verificar/Crear usuario": {
+      "main": [
+        [
+          {
+            "node": "¿Usuario nuevo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Usuario nuevo?": {
+      "main": [
+        [
+          {
+            "node": "Armar bienvenida",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Calcular acceso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar bienvenida": {
+      "main": [
+        [
+          {
+            "node": "Enviar bienvenida",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar bienvenida": {
+      "main": [
+        []
+      ]
+    },
+    "Calcular acceso": {
+      "main": [
+        [
+          {
+            "node": "¿Tiene acceso?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Tiene acceso?": {
+      "main": [
+        [
+          {
+            "node": "Agente Civil",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Enviar mensaje de pago",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agente Civil": {
+      "main": [
+        [
+          {
+            "node": "Actualizar contador consultas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude Sonnet": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Agente Civil",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Memoria Postgres (por teléfono)": {
+      "ai_memory": [
+        [
+          {
+            "node": "Agente Civil",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "registrar_avance_caso": {
+      "ai_tool": [
+        [
+          {
+            "node": "Agente Civil",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Actualizar contador consultas": {
+      "main": [
+        [
+          {
+            "node": "Enviar respuesta WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar respuesta WhatsApp": {
+      "main": [
+        []
+      ]
+    },
+    "Enviar mensaje de pago": {
+      "main": [
+        []
+      ]
+    },
+    "Code Tool2": {
+      "ai_tool": [
+        [
+          {
+            "node": "Agente Civil",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Base Legal (pgvector)": {
+      "ai_tool": [
+        [
+          {
+            "node": "Agente Civil",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook WhatsApp Verificación": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings Ollama": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Base Legal (pgvector)",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

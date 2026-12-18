@@ -1,0 +1,1781 @@
+{
+  "name": "TDS — Agente Civil WhatsApp",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp-webhook",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -48,
+        2288
+      ],
+      "id": "c5b0dd59-2d01-47d6-9aa9-befb942856b4",
+      "name": "Webhook WhatsApp"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "is-verification",
+              "leftValue": "={{ $json.query['hub.mode'] }}",
+              "rightValue": "subscribe",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        192,
+        2288
+      ],
+      "id": "ba4d78ea-8325-4428-b414-3d51954380b7",
+      "name": "¿Es verificación?"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.query['hub.challenge'] }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        416,
+        2144
+      ],
+      "id": "cc93a365-956f-4703-a76f-7c105b8c5b1c",
+      "name": "Responder Verificacion"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "{\"status\":\"ok\"}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        416,
+        2416
+      ],
+      "id": "6520537e-201b-4dda-83f9-c8da5d81a63e",
+      "name": "OK inmediato Meta"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body;\nconst entry = body?.entry?.[0];\nconst change = entry?.changes?.[0];\nconst value = change?.value;\nconst msg = value?.messages?.[0];\nif (!msg) return [];\nconst phone = msg.from;\nconst name = value?.contacts?.[0]?.profile?.name || 'Usuario';\nconst message_id = msg.id;\nif (msg.type === 'text') {\n  const rawText = msg.text?.body || '';\n  if (!rawText.trim()) return [];\n  const text = rawText.trim().replace(/[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F]/g, '');\n  return [{ json: { phone, text, name, message_id, media_type: null, has_media: false }}];\n}\nconst TIPOS_MEDIA = ['image','audio','video','sticker','document','location','contacts'];\nif (TIPOS_MEDIA.includes(msg.type)) {\n  return [{ json: { phone, name, message_id, text: '__media__', media_type: msg.type, has_media: true }}];\n}\nreturn [];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        416,
+        2288
+      ],
+      "id": "80c0c959-d93b-44b0-bc19-d22229710def",
+      "name": "Extraer Datos"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "is-media",
+              "leftValue": "={{ $json.text }}",
+              "rightValue": "__media__",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        848,
+        2304
+      ],
+      "id": "44c987ae-54a4-43b5-8327-0391c891b236",
+      "name": "¿Es media?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v21.0/{{ $env.WHATSAPP_PHONE_NUMBER_ID }}/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.WHATSAPP_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ (() => {\n  const phone = $('Extraer Datos').first().json.phone;\n  const mt = $('Extraer Datos').first().json.media_type;\n  const msgs = { image: 'Para ayudarte mejor, cuentame que dice o muestra la imagen.', audio: 'Por ahora solo puedo ayudarte por texto. Cuentame con palabras que paso.', video: 'Por ahora solo proceso texto. Cuentame que paso.', document: 'Para ayudarte con el documento, cuentame que dice o de que se trata.', sticker: 'Cuentame en texto que necesitas, estoy aqui para ayudarte.', location: 'Recibi tu ubicacion. Con que te puedo ayudar?', contacts: 'Cuentame en texto que necesitas, estoy para orientarte.' };\n  return JSON.stringify({ messaging_product: 'whatsapp', to: phone, type: 'text', text: { body: msgs[mt] || 'Por ahora solo puedo ayudarte por texto.' } });\n})() }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        1024,
+        2272
+      ],
+      "id": "4850ae3c-05d4-479c-b1db-c8aa38c032c7",
+      "name": "Enviar resp media"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "OK",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1216,
+        2144
+      ],
+      "id": "caab00c4-c20b-4f88-860d-1cdaea721e17",
+      "name": "Responder OK media"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "logs",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "id",
+              "lookupValue": "={{ $json.message_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        960,
+        2512
+      ],
+      "id": "c7aed6b9-7553-4b2f-9882-f7d03f01db44",
+      "name": "Buscar log",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "ya-proc",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1104,
+        2512
+      ],
+      "id": "e0ff5177-1570-44ad-9676-6d1f9547b9bf",
+      "name": "¿Ya procesado?"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "logs",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $('Extraer Datos').first().json.message_id }}",
+            "numero": "={{ $('Extraer Datos').first().json.phone }}",
+            "timestamp": "={{ $now.toISO() }}",
+            "tipo": "mensaje"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1296,
+        2496
+      ],
+      "id": "ebc862cb-ee0c-4f4f-b73a-35b7b5968ca8",
+      "name": "Registrar en logs"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "usuarios",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "numero",
+              "lookupValue": "={{ $('Extraer Datos').first().json.phone }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1424,
+        2496
+      ],
+      "id": "bbc31bac-57ee-4a37-bc4d-867cdca1aa60",
+      "name": "Get row(s) in sheet",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "usr-nuevo",
+              "leftValue": "={{ $json.numero }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1616,
+        2416
+      ],
+      "id": "6a762bd1-b819-42c0-a52a-0b6f36caeff5",
+      "name": "¿Usuario nuevo?"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "usuarios",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "numero": "={{ $('Extraer Datos').item.json.phone }}",
+            "nombre": "={{ $('Extraer Datos').item.json.name }}",
+            "plan": "=free",
+            "rol": "=user",
+            "consultas_usadas": "=0",
+            "consultas_limite": "=8",
+            "fecha_inicio": "={{ new Date().toISOString().split('T')[0] }}",
+            "fecha_renovacion": "=",
+            "fecha_expiracion": "=",
+            "stripe_customer_id": "=",
+            "stripe_subscription_id": "=",
+            "meses_activo": "=0",
+            "precio_actual": "=0",
+            "es_premium_manual": "=FALSE",
+            "notas_admin": "=",
+            "created_at": "={{ new Date().toISOString().split('T')[0] }}",
+            "updated_at": "={{ new Date().toISOString().split('T')[0] }}",
+            "agente": "=civil",
+            "estado_mx": "=",
+            "area_principal": "=",
+            "datos_caso": "=",
+            "cita_estado": "=",
+            "fecha_cita": "=",
+            "calendly_event_id": "=",
+            "consulta_regalo": "=0",
+            "meses_regalo": "=0",
+            "referidos_count": "=0",
+            "referido_por": "=={{ $json.referido_por || '' }}",
+            "canal_entrada": "=={{ $json.canal_entrada }}",
+            "codigo_referido": "=={{ $json.codigo_referido }}"
+          },
+          "matchingColumns": [
+            "numero"
+          ],
+          "schema": [
+            {
+              "id": "numero",
+              "displayName": "numero",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "nombre",
+              "displayName": "nombre",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "plan",
+              "displayName": "plan",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "rol",
+              "displayName": "rol",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "consultas_usadas",
+              "displayName": "consultas_usadas",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "consultas_limite",
+              "displayName": "consultas_limite",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "fecha_inicio",
+              "displayName": "fecha_inicio",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "fecha_renovacion",
+              "displayName": "fecha_renovacion",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "fecha_expiracion",
+              "displayName": "fecha_expiracion",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "stripe_customer_id",
+              "displayName": "stripe_customer_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "stripe_subscription_id",
+              "displayName": "stripe_subscription_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "meses_activo",
+              "displayName": "meses_activo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "precio_actual",
+              "displayName": "precio_actual",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "es_premium_manual",
+              "displayName": "es_premium_manual",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "notas_admin",
+              "displayName": "notas_admin",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "updated_at",
+              "displayName": "updated_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "agente",
+              "displayName": "agente",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "estado_mx",
+              "displayName": "estado_mx",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "area_principal",
+              "displayName": "area_principal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "datos_caso",
+              "displayName": "datos_caso",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "cita_estado",
+              "displayName": "cita_estado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "fecha_cita",
+              "displayName": "fecha_cita",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "calendly_event_id",
+              "displayName": "calendly_event_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "consulta_regalo",
+              "displayName": "consulta_regalo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "codigo_referido",
+              "displayName": "codigo_referido",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "canal_entrada",
+              "displayName": "canal_entrada",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "referido_por",
+              "displayName": "referido_por",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "referidos_count",
+              "displayName": "referidos_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "meses_regalo",
+              "displayName": "meses_regalo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2032,
+        2240
+      ],
+      "id": "93822e0b-a574-4bd4-b734-440380e0c6e0",
+      "name": "Crear usuario nuevo"
+    },
+    {
+      "parameters": {
+        "jsCode": "const phone = $('Extraer Datos').first().json.phone;\nconst name = $('Extraer Datos').first().json.name;\nreturn [{ json: { phone, response: `${name}, que bueno que llegaste! Soy tu Agente Legal Civil — como tener un amigo abogado en el chat. Puedo orientarte en temas de trabajo, transito, renta, deudas, consumidor, plataformas digitales y migratorio. Cuentame que pasa.` } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2224,
+        2240
+      ],
+      "id": "faba21b7-7bc0-402d-9469-e41cced1ab10",
+      "name": "Onboarding inicio"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v21.0/{{ $env.WHATSAPP_PHONE_NUMBER_ID }}/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.WHATSAPP_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({ messaging_product: \"whatsapp\", to: $('Extraer Datos').item.json.phone, type: \"text\", text: { body: $('Onboarding inicio').item.json.response } }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        2432,
+        2240
+      ],
+      "id": "eea76f7d-d7fd-44cc-94c8-23596a3daffe",
+      "name": "Enviar bienvenida"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "OK",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2624,
+        2240
+      ],
+      "id": "b187e89a-4544-4069-9d07-e389c0923d2d",
+      "name": "Responder OK onboarding"
+    },
+    {
+      "parameters": {
+        "jsCode": "const user = $input.first().json;\nconst consultas_usadas = parseInt(user.consultas_usadas) || 0;\nconst consultas_limite = parseInt(user.consultas_limite);\nconst isUnlimited = consultas_limite === -1;\nconst hasFreeAccess = !isUnlimited && consultas_usadas < consultas_limite;\nconst hasAccess = isUnlimited || hasFreeAccess;\nlet accessType = 'none';\nif (isUnlimited) accessType = 'plus';\nelse if (hasFreeAccess) accessType = 'free';\nlet freeQueriesLeft = hasFreeAccess ? consultas_limite - consultas_usadas : 0;\nconst consulta_regalo = user.consulta_regalo || '0';\nlet dar_regalo = false;\nlet consultas_limite_final = consultas_limite;\nif (freeQueriesLeft === 1 && consulta_regalo === '0') {\n  freeQueriesLeft = 2;\n  consultas_limite_final = consultas_limite + 1;\n  dar_regalo = true;\n}\nreturn [{ json: { ...user, hasAccess, accessType, freeQueriesLeft, consultas_usadas, consultas_limite: consultas_limite_final, consulta_regalo: dar_regalo ? '1' : consulta_regalo, dar_regalo } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2032,
+        2416
+      ],
+      "id": "1200347b-4e6f-4f6f-948c-752782bc61ed",
+      "name": "Verificar acceso"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "tiene-acc",
+              "leftValue": "={{ $json.hasAccess }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2224,
+        2416
+      ],
+      "id": "cf506e1f-656b-4d2d-b13a-02f5f5384e03",
+      "name": "¿Tiene acceso?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v21.0/{{ $env.WHATSAPP_PHONE_NUMBER_ID }}/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.WHATSAPP_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"messaging_product\": \"whatsapp\",\n  \"to\": \"={{ '+' + $('Extraer Datos').first().json.phone }}\",\n  \"type\": \"text\",\n  \"text\": {\n    \"body\": \"Has agotado tus 8 consultas gratuitas.\\n\\nPara seguir orientándote sin límite, suscríbete:\\n\\n📌 *$39 MXN/mes* — Amigos y Familia\\n→ https://example.com/checkout/plan-basic\\n\\n📌 *$79 MXN/mes* — Básico\\n→ https://example.com/checkout/plan-plus\n\n\n\n\"\n  }\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        2224,
+        2608
+      ],
+      "id": "4ea7eed1-e0db-4e48-91fa-17b1dda983fb",
+      "name": "Enviar msg pago"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "OK",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2432,
+        2688
+      ],
+      "id": "b5a65ff7-5c53-4941-93e5-c005d86edc37",
+      "name": "Responder OK sin acceso"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "conversaciones",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "numero",
+              "lookupValue": "={{ $('Extraer Datos').first().json.phone }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2432,
+        2416
+      ],
+      "id": "6e01e5ee-90ea-4b71-aeca-de2d37599b78",
+      "name": "Leer conversaciones",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const sheetData = $('Leer conversaciones').all();\nconst phone = $('Extraer Datos').first().json.phone;\nconst now = new Date();\nconst cutoff = new Date(now.getTime() - 45 * 60 * 1000);\n\nconst rows = sheetData\n  .map(r => r.json)\n  .filter(r => r.numero === phone && new Date(r.timestamp) >= cutoff);\n\nrows.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));\nconst ultimos8 = rows.slice(-8);\nconst historial = ultimos8.map(r => `${r.rol === 'user' ? 'Usuario' : 'Agente'}: ${r.mensaje}`).join('\\n');\n\nreturn [{ json: { historial, phone } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2624,
+        2416
+      ],
+      "id": "4a3d4898-0770-41b2-a1f7-5ad16189b53d",
+      "name": "Filtrar historial 45min"
+    },
+    {
+      "parameters": {
+        "jsCode": "const phone = $('Extraer Datos').first().json.phone;\nconst text = ($('Extraer Datos').first().json.text || '').toLowerCase();\nif (!global.clasificacionCache) global.clasificacionCache = {};\nconst cached = global.clasificacionCache[phone];\nconst CACHE_TTL = 5 * 60 * 1000;\nif (cached && (Date.now() - cached.ts) < CACHE_TTL && text !== '__media__') {\n  const prev = $input.first().json;\n  return [{ json: { ...prev, clasificacion: cached.clasificacion, from_cache: true } }];\n}\nreturn [{ json: { ...$input.first().json, from_cache: false } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2832,
+        2416
+      ],
+      "id": "d7de4d74-9ae2-49a2-b568-5f40f4bf5808",
+      "name": "Caché clasificación"
+    },
+    {
+      "parameters": {
+        "jsCode": "const text = ($('Extraer Datos').first().json.text || '').toLowerCase();\nconst phone = $('Extraer Datos').first().json.phone;\nconst hoy = new Date().toLocaleDateString('es-MX', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });\nconst ANTHROPIC_KEY = null;\nconst TOPICS = {\n  transito: ['me estan poniendo una multa','me paro el agente','me esta multando','me quieren multar','me paro la policia','que hago ahorita','me quieren quitar el carro','se llevaron mi carro','me llevaron al correlon','mi carro esta en el deposito','como saco mi carro','me lo remolcaron','me mandaron la grua','me estan pidiendo mordida','el agente me pide dinero','me pide lana','me esta extorsionando el policia','choque','tuve un accidente','me chocaron','choque sin heridos','me quitaron la licencia','perdi puntos','licencia suspendida','reten ilegal','no me dejan pasar','infraccion de transito','multa de transito','agente vial','hoy no circula','verificacion vehicular','placa','tarjeta de circulacion'],\n  plataformas: ['me desactivaron de uber','me bloquearon en didi','me quitaron la cuenta de rappi','ya no puedo trabajar en la app','me suspendieron','perdi acceso a la plataforma','me cerraron la cuenta sin avisar','acusacion falsa de pasajero','uber driver','didi driver','rappi repartidor','conductor de plataforma','no me depositaron','retencion de pagos','me cobraron y no llego el pedido','cargo que no reconozco','me cobraron de mas','pedido de rappi que no llego','uber eats no me llega','amazon cobro y no llego','mercado libre problema','cargo duplicado','chargeback','contracargo','devolucion de cargo','airbnb problema','cuenta bloqueada de plataforma'],\n  migratorio: ['visa','residencia en mexico','permiso de residencia','inm','migracion','me detuvo migracion','me piden papeles en la calle','me quieren deportar','reten migratorio','derechos del extranjero','pasaporte','naturalizacion','doble nacionalidad','como quedarme en mexico','cuanto tarda la residencia','tramite migratorio','cambiar de visa turista','regularizacion migratoria','el inm no responde','silencio administrativo inm','unificacion familiar','refugio en mexico','asilo politico','comar','me persiguen en mi pais','libre transito extranjero'],\n  consumidor: ['no me quieren dar garantia','me vendieron algo defectuoso','el producto no sirve','quiero devolver','no me aceptan la devolucion','articulo danado','me dieron producto diferente','no funciona lo que compre','garantia','producto diferente al anunciado','no cumple con lo prometido','vino roto de la tienda','profeco','queja profeco','como me quejo de una empresa','me estafo una empresa','publicidad enganosa','precio no coincide','anunciaron un precio y cobran mas','oferta falsa','precio diferente en caja','promocion falsa','buen fin trampa','condusef','queja financiera','banco me cobro de mas','seguro que no paga'],\n  deudas: ['me esta llamando el banco','me molestan por telefono para cobrarme','cobradores me llaman','me amenazan para que pague','me llaman a mis familiares','cobranza acosadora','me dicen que me van a meter a la carcel por la deuda','me llaman de madrugada','me insultan los cobradores','amenazas de despacho de cobranza','me llaman al trabajo para cobrarme','estoy en buro','me reportaron al buro','buro de credito','historial crediticio','cuanto tiempo dura en buro','como salgo del buro','reporte de credito','score crediticio','circulo de credito','prescripcion de deuda','la deuda ya prescribio','cuando prescribe una deuda','ya pasaron muchos anos y me cobran','deuda antigua','prestamo personal','tarjeta de credito deuda','no puedo pagar','reestructura de deuda'],\n  renta: ['no me devuelven el deposito','me quedaron con el deposito','deposito de renta','el arrendador no me da mi deposito','cuanto tiempo para devolver el deposito','me descontaron cosas del deposito','ya me fui y no me regresan el dinero','me quieren echar de mi casa','me quieren desalojar','el dueno quiere que me vaya','no me quiero ir','me dieron aviso de desalojo','cuanto tiempo tengo para irme','el arrendador quiere el inmueble','me corren de mi departamento','quien paga las reparaciones','el boiler no sirve','se rompio la tuberia','hay goteras','danos en el inmueble','el arrendador no quiere reparar','falla electrica en mi depa','aumento de renta','me quieren subir la renta','subarrendamiento','contrato de renta','inquilino','casero','renta','arrendador'],\n  laboral: ['me corrieron','me despidieron','me corrio el jefe','liquidacion','finiquito','cuanto me deben','me echaron','me dijeron que ya no','me dieron de baja','ya no me quieren en el trabajo','despido injustificado','rescision','cuanto me toca','no me pagan','me deben sueldo','salario','sueldo','quincena','nomina','me bajaron el sueldo','no me pagaron','vacaciones','no me dan vacaciones','prima vacacional','aguinaldo','no me pagaron aguinaldo','horas extra','me hacen trabajar mas de 8 horas','horas extras que no pagan','tiempo extra','domingos','descanso semanal','imss','seguro social','afore','infonavit','no me dan seguro','no tengo contrato','trabajo sin contrato','outsourcing','me cambiaron a otra empresa','periodo de prueba hace meses','contrato temporal','me despidieron embarazada','estoy embarazada y me quieren correr','licencia maternidad','me acosa el jefe','hostigamiento sexual','acoso laboral','bullying en el trabajo','ambiente hostil','me humillan en el trabajo','mobbing','patron','empleado','trabajador','jornada laboral','stps'],\n  penal: ['me acusaron de un delito','me van a meter a la carcel','me detuvieron','hay una denuncia penal en mi contra','quiero denunciar un delito','me robaron','me asaltaron','estafa penal','fraude','amenazas penales','me pusieron una denuncia','ministerio publico','mp','fgr','carcel','arresto','orden de aprehension'],\n  fiscal: ['sat','declaracion de impuestos','isr','iva','facturacion','cfdi','regimen fiscal','auditoria sat','credito fiscal','no se como declarar','resico','regimen simplificado de confianza','multa del sat','me requirio el sat','constancia fiscal']\n};\nlet area = 'general', maxScore = 0;\nfor (const [k, kws] of Object.entries(TOPICS)) {\n  let score = 0;\n  for (const kw of kws) { if (text.includes(kw)) score += kw.split(' ').length; }\n  if (score > maxScore) { maxScore = score; area = k; }\n}\nconst requiere_estado = ['transito','renta'].includes(area);\nconst urgencia_kw = ['ahorita','ahora mismo','en este momento','me estan','acaban de','parado aqui','me esta','esta pasando'];\nconst urgencia = urgencia_kw.some(k => text.includes(k)) ? 'alta' : 'normal';\nconst es_tiempo_real = ['hoy no circula','circulo hoy','puedo circular','contingencia','restriccion vehicular'].some(k => text.includes(k));\nconst referir_directo = ['penal','fiscal'].includes(area);\nconst clasificacion = { area, confianza: maxScore > 0 ? Math.min(0.95, 0.5 + maxScore * 0.05) : 0.3, requiere_estado, urgencia, es_tiempo_real, referir_directo, razon_referir: referir_directo ? `Area ${area} requiere abogado especializado` : null };\nif (!global.clasificacionCache) global.clasificacionCache = {};\nglobal.clasificacionCache[phone] = { ts: Date.now(), clasificacion };\nreturn [{ json: { ...$input.first().json, clasificacion, from_cache: false } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3024,
+        2416
+      ],
+      "id": "b2e67eb2-3ac8-4d1e-a508-46eacb237af5",
+      "name": "Clasificar tema"
+    },
+    {
+      "parameters": {
+        "jsCode": "const user = $input.first().json;\nconst clasificacion = user.clasificacion || { area: 'general', requiere_estado: false, urgencia: 'normal', referir_directo: false };\nconst userText = $('Extraer Datos').first().json.text;\nconst historialTexto = user.historial || '';\n\nconst STRIPE_AF = 'https://example.com/checkout/plan-basic';\nconst STRIPE_BASICO = 'https://example.com/checkout/plan-plus';\n\nconst CHUNKS = {\n  \"lft_afore_retiro_desempleo_001\": {\n    \"titulo\": \"Retiro parcial de Afore por desempleo\",\n    \"leyes\": \"Ley del Seguro Social, Ley del IMSS\",\n    \"arts\": \"191, 192\",\n    \"ultima_reforma_dof\": \"2020-06-16\",\n    \"contenido\": \"REQUISITOS para retirar Afore por desempleo:\\n1. Llevar 46 días naturales o más sin cotizar al IMSS.\\n2. NO haber usado este mismo retiro en los últimos 5 AÑOS — si lo usó antes de ese plazo, NO CALIFICA. Díselo de inmediato y calcula cuándo volvería a calificar.\\n3. Modalidad A (cuenta con ≥3 años de antigüedad y ≥2 años cotizados): hasta 30 días de su último SBC, máx 10 veces la UMA mensual.\\n4. Modalidad B (cuenta con ≥5 años): el menor entre 11.5% del saldo RCV o 90 días del último SBC (últimas 250 semanas).\\n\\nIMPORTANTE: El retiro de Afore es un trámite CON LA AFORE, no con el patrón. NO depende de si renunció o lo despidieron — solo de los requisitos arriba. No confundir con finiquito/liquidación.\\n\\nTRÁMITE: Sucursal de su Afore con INE, CURP, estado de cuenta bancario. O en línea en e-sar.com.mx.\\nVERIFICAR AFORE: e-sar.com.mx o 55 1328-5000 (CONSAR).\",\n    \"cuando_referir\": \"Si el usuario ya usó este retiro hace menos de 5 años: NO califica, informar de inmediato y decir cuándo volvería a calificar. Si no sabe cuál es su Afore: dirigir a e-sar.com.mx.\",\n    \"genera_documento_plus\": false\n  },\n  \"lft_despido_liquidacion_001\": {\"titulo\": \"Despido injustificado — derechos y cálculo de liquidación\", \"leyes\": \"LFT\", \"arts\": \"46,47,48,49,50,51\", \"ultima_reforma_dof\": \"2021-04-23\", \"contenido\": \"El trabajador despedido sin causa justificada puede elegir:\\n\\nOPCIÓN 1 — REINSTALACIÓN: Regresar a su puesto con salarios caídos.\\nOPCIÓN 2 — INDEMNIZACIÓN: 3 meses de salario integrado + 20 días por año trabajado (Art. 50 LFT).\\n\\nADEMÁS: Prima de antigüedad 12 días/año (Art. 162 LFT). Partes proporcionales: vacaciones, prima vacacional, aguinaldo.\\n\\nEl patrón tiene 30 días para notificar por escrito causa y fecha — si no lo hace, el despido se presume injustificado (Art. 47).\\n\\nPASOS: 1) Pide carta de rescisión por escrito. 2) NO firmes nada sin leer. 3) Guarda contratos, recibos, mensajes. 4) Plazo para demandar: 1 año (Art. 518 LFT).\", \"cuando_referir\": \"Sindicato involucrado, empresa >50 trabajadores, despido con acusación de delito, discriminación por embarazo, monto >$150,000 MXN.\", \"genera_documento_plus\": true},\n  \"lft_salario_integrado_001\": {\"titulo\": \"Salario integrado — cómo calcularlo\", \"leyes\": \"LFT\", \"arts\": \"82,84,89,90\", \"ultima_reforma_dof\": \"2021-04-23\", \"contenido\": \"SDI = Salario Diario Base + Alícuotas de prestaciones.\\n\\nFÓRMULA: Aguinaldo (15 días): 15÷365 = 0.0411 × salario diario. Prima vacacional: días vacaciones × 25% ÷ 365.\\n\\nEJEMPLO: Salario $400/día. Aguinaldo alícuota: $16.44. Vacaciones alícuota: $3.29. SDI = $419.73.\\n\\nComisiones, bonos fijos, despensa, fondo de ahorro también se integran (Art. 84 LFT) — los patrones frecuentemente los omiten.\", \"cuando_referir\": \"Salarios variables, comisiones altas o beneficios en especie difíciles de cuantificar.\", \"genera_documento_plus\": false},\n  \"lft_vacaciones_001\": {\"titulo\": \"Vacaciones y prima vacacional — reforma 2023\", \"leyes\": \"LFT\", \"arts\": \"76,77,78,79,80,81\", \"ultima_reforma_dof\": \"2023-01-27\", \"contenido\": \"REFORMA 2023 (DOF 27/01/2023) — Nueva tabla mínima:\\n1er año: 12 días | 2do: 14 | 3ro: 16 | 4to: 18 | 5to: 20 | 6-10 años: 22 | 11-15 años: 24 | +15 años: 26.\\n\\nPRIMA VACACIONAL (Art. 80): 25% sobre el valor de los días de vacaciones.\\nEJEMPLO: 12 días × $400 = $4,800 + prima $1,200 adicionales.\\n\\nEl patrón NO puede sustituir vacaciones por dinero (salvo al término de la relación). Si termina la relación: vacaciones proporcionales al tiempo trabajado.\", \"cuando_referir\": \"Patrón se niega sistemáticamente o hay patrón colectivo de no dar vacaciones.\", \"genera_documento_plus\": true},\n  \"lft_jornada_horas_extra_001\": {\"titulo\": \"Jornada laboral y horas extra\", \"leyes\": \"LFT\", \"arts\": \"58,59,60,61,65,66,67,68,69,70,71,73\", \"ultima_reforma_dof\": \"2021-04-23\", \"contenido\": \"JORNADA MÁXIMA: Diurna 8h (6am-8pm) | Nocturna 7h (8pm-6am) | Mixta 7.5h.\\n\\nHORAS EXTRA (Art. 66-68): Máx 3h/día, 9h/semana. Primeras 9h extra/semana: pago al 200% (doble). Horas que excedan 9 semanales: 300% (triple).\\n\\nEJEMPLO: $400/día ÷ 8h = $50/h. Hora extra: $100. Hora extra excedente: $150.\\n\\nDESCANSO SEMANAL (Art. 69-73): 1 día por cada 6 trabajados. Trabajar en día de descanso sin acuerdo previo = triple salario. Prima dominical: 25% adicional.\", \"cuando_referir\": \"Patrón niega existencia de horas extra o monto acumulado >$50,000 MXN.\", \"genera_documento_plus\": true},\n  \"lft_acoso_hostigamiento_001\": {\"titulo\": \"Acoso y hostigamiento laboral\", \"leyes\": \"LFT,NOM-035-STPS-2018\", \"arts\": \"3 Bis,51 fracc. II,132 fracc. XI bis y XXXI,133 fracc. XII\", \"ultima_reforma_dof\": \"2019-01-23\", \"contenido\": \"HOSTIGAMIENTO SEXUAL: Del jefe hacia empleado (relación de poder). ACOSO SEXUAL: Entre pares. ACOSO LABORAL (mobbing): Conductas reiteradas que atentan contra la dignidad.\\n\\nOBLIGACIONES DEL PATRÓN (Art. 132): Protocolo de atención, buzón de denuncia confidencial, investigar y sancionar. NOM-035 obliga a empresas >15 trabajadores.\\n\\nDERECHOS: Puedes rescindir sin responsabilidad (Art. 51 fracc. II) con derecho a liquidación completa aunque renuncies tú.\\n\\nPASOS: 1) Documenta fechas, testigos, capturas. 2) Denuncia interna escrita. 3) Si no responden en 5 días: STPS. 4) Tocamientos/amenazas: denuncia penal al MP.\", \"cuando_referir\": \"SIEMPRE si hay tocamientos físicos (delito penal) o si el agresor es el dueño sin intermediarios.\", \"genera_documento_plus\": true},\n  \"lft_maternidad_001\": {\"titulo\": \"Derechos por maternidad y embarazo\", \"leyes\": \"LFT,Ley del IMSS\", \"arts\": \"164,165,166,167,168,170,171,172\", \"ultima_reforma_dof\": \"2021-04-23\", \"contenido\": \"PROHIBIDO al patrón: Despedir embarazada. Exigir certificado de no embarazo. Asignar trabajo con esfuerzo físico considerable (Art. 166).\\n\\nLICENCIA MATERNIDAD: 6 semanas antes + 6 semanas después del parto = 12 semanas con goce de sueldo. IMSS paga subsidio si la trabajadora tiene ≥30 semanas cotizadas.\\n\\nLACTANCIA (Art. 170 fracc. IV): 2 descansos de 30 min para amamantar, hasta 6 meses del bebé.\\n\\nSI TE DESPIDEN POR EMBARAZO: El despido se presume discriminatorio. Además de liquidación normal, puedes reclamar daños por discriminación. Conserva: constancias IMSS, estudios médicos, WhatsApps donde el patrón mencione el embarazo.\", \"cuando_referir\": \"SIEMPRE si ya se materializó el despido. Si el patrón presiona para firmar renuncia: no firmar nada.\", \"genera_documento_plus\": true},\n  \"lft_tipos_contrato_001\": {\"titulo\": \"Tipos de contrato laboral\", \"leyes\": \"LFT\", \"arts\": \"20,21,24,25,26,35,36,37,38,39,39-A,39-F\", \"ultima_reforma_dof\": \"2021-04-23\", \"contenido\": \"TIPOS: 1) Indefinido: regla general, más protecciones. 2) Determinado (Art. 37): solo válido si la naturaleza del trabajo lo exige. Al vencer sin aviso y seguir trabajando: se vuelve indefinido. 3) Período de prueba (Art. 39-A): máx 30 días (180 para mandos). Si vence y sigues: contrato indefinido automático. No puede usarse más de una vez.\\n\\nOUTSOURCING (Reforma 2021): Prohibido prestar personal para actividad principal de la empresa contratante. Si haces el mismo trabajo que empleados directos: probablemente tienes derechos de trabajador directo.\\n\\nSIN CONTRATO: La relación existe desde que prestas el servicio (Art. 20-21). La falta de contrato NO elimina tus derechos.\", \"cuando_referir\": \"Outsourcing potencialmente ilegal, >6 meses en período de prueba, o presión para firmar renuncia antes de fin de contrato.\", \"genera_documento_plus\": false},\n  \"transito_infraccion_momento_cdmx_001\": {\"titulo\": \"Me está infracionando un agente — qué hacer ahora mismo\", \"leyes\": \"Reglamento de Tránsito CDMX,Ley de Movilidad CDMX\", \"arts\": \"[Reglamento Tránsito CDMX 2023]\", \"ultima_reforma_dof\": \"[Verificar vigente]\", \"contenido\": \"RESPUESTA INMEDIATA:\\n1. PIDE IDENTIFICACIÓN del agente (nombre + número de placa). Fotográfiala.\\n2. EXIGE BOLETA OFICIAL impresa con: tu nombre, placa, artículo violado, folio oficial, datos del agente. Sin boleta = no hay infracción válida.\\n3. NO entregues licencia ni placas — el agente no puede retenerlos salvo accidente con lesiones, alcoholemia o vehículo robado.\\n4. FIRMA PERO NO PAGUES en la calle. Firmar = acuse de recibo, no admisión de culpa. NUNCA pagar efectivo al agente = mordida.\\n5. FOTOGRAFÍA todo: tu auto, señal, alrededores, placa del patrullero.\\n\\nDESPUÉS: 20 días hábiles para impugnar o pagar con descuento del 50% en capitalmovilidad.cdmx.gob.mx.\", \"cuando_referir\": \"Accidente con lesiones, alcoholemia, o agente amenaza con detenerte.\", \"genera_documento_plus\": false},\n  \"transito_mordida_cdmx_001\": {\"titulo\": \"Cómo negarse a la mordida\", \"leyes\": \"Constitución Política CDMX,CPEUM,Código Penal CDMX\", \"arts\": \"Art. 19 CPEUM,Art. 225 CPF (cohecho)\", \"ultima_reforma_dof\": \"2021-09-08\", \"contenido\": \"QUÉ DECIR:\\n- 'No voy a pagar nada en efectivo. Si hay infracción, dame la boleta oficial y la pago en línea.'\\n- 'Voy a grabar esta interacción. ¿Cómo se llama y cuál es su número de placa?' (Grabar a funcionarios en ejercicio ES LEGAL)\\n- 'Voy a llamar al 55-5658-1111 para reportar este incidente.'\\n\\nEL AGENTE NO PUEDE: Detenerte por no pagar. Quitarte el vehículo por no pagar en el momento. Amenazarte.\\n\\nNÚMEROS: SEMOVI CDMX: 55-5658-1111. Contraloría CDMX: 800-716-1111. 911 si sientes amenaza.\\n\\nDESPUÉS: Queja en app CDMX o semovi.cdmx.gob.mx con fecha, hora, ubicación, nombre/placa del agente.\", \"cuando_referir\": \"Si el agente te detiene físicamente o amenaza — es coacción/secuestro. Llama al 911 inmediatamente.\", \"genera_documento_plus\": true},\n  \"transito_correlon_cdmx_001\": {\"titulo\": \"Me llevaron al corralón — cómo recuperar mi auto\", \"leyes\": \"Reglamento de Tránsito CDMX,Ley de Movilidad CDMX\", \"arts\": \"[Reglamento Tránsito CDMX]\", \"ultima_reforma_dof\": \"[Verificar]\", \"contenido\": \"LOCALIZA TU VEHÍCULO: capitalmovilidad.cdmx.gob.mx/corralon o 55-5658-1111. Necesitas placa o número de serie.\\n\\nDOCUMENTOS PARA RECUPERARLO: INE, tarjeta de circulación vigente, comprobante de tenencia, factura/carta factura, pago de infracción si la hay.\\n\\nPAGA EL ENCIERRO (pensión): Corre desde la remisión incluyendo fines de semana. Aceptan tarjeta en la mayoría.\\n\\nHORARIO: La mayoría lunes-viernes 9am-5pm.\\n\\nSI LA REMISIÓN FUE ILEGAL: Impugna y exige que no te cobren pensión. Guarda recibo de todo lo que pagues.\\n\\nDespués de 30 días sin rescatar puede declararse abandono.\", \"cuando_referir\": \"Si la remisión fue claramente ilegal o el corralón no aparece el vehículo — denuncia ante SEMOVI y considera amparo.\", \"genera_documento_plus\": false},\n  \"transito_accidente_sin_lesiones_cdmx_001\": {\"titulo\": \"Tuve un accidente sin lesiones — qué hacer\", \"leyes\": \"Reglamento de Tránsito CDMX,Ley de Movilidad CDMX\", \"arts\": \"[Reglamento Tránsito CDMX]\", \"ultima_reforma_dof\": \"[Verificar]\", \"contenido\": \"INMEDIATAMENTE: 1) Intermitentes y triángulos. 2) NO muevas los autos hasta que llegue el ajustador. 3) FOTOGRAFÍA TODO antes de mover: posición, daños de ambos autos, placas, licencias, pólizas de seguro.\\n\\nLLAMA A TU ASEGURADORA inmediatamente (número en tu póliza).\\n\\nANOTA del otro conductor: nombre, número de licencia, placa, aseguradora y número de póliza, teléfono.\\n\\nSIN SEGURO: Llama a ANDT al 55-5200-9000 para parte oficial.\\n\\nNO HACER: No firmes arreglo en efectivo sin ajustador. No admitas culpa de palabra. No te vayas sin intercambiar datos.\\n\\nCULPA: Quien choca por atrás generalmente es responsable. El ajustador determina.\", \"cuando_referir\": \"Si hay lesionados aunque sean leves: llama al 911. Cambia todo el escenario legal.\", \"genera_documento_plus\": false},\n  \"transito_retencion_ilegal_cdmx_001\": {\"titulo\": \"Me están reteniendo ilegalmente\", \"leyes\": \"CPEUM,Reglamento de Tránsito CDMX\", \"arts\": \"11 CPEUM (libre tránsito),16 CPEUM (detención),19 CPEUM\", \"ultima_reforma_dof\": \"2021-09-08\", \"contenido\": \"SOLO pueden detenerte: Con orden de aprehensión de juez, en flagrante delito, o caso urgente con orden del MP.\\n\\nNO pueden detenerte: Por portarte sospechoso, por no pagar mordida, por infracción no pagada (no es delito), por negarte a abrir cajuela sin orden judicial.\\n\\nQUÉ DECIR: '¿Estoy detenido o soy libre de irme?' — deben responder. Si dicen que sí: '¿Cuál es el motivo y cuál es la orden?'\\n\\nSI TE DETIENEN: Derecho a llamar a familiar o abogado. Derecho a intérprete. No firmes nada sin abogado.\\n\\nNÚMEROS: 911. CNDH: 800-715-2000. Defensoría Pública CDMX: 55-5346-8743.\", \"cuando_referir\": \"Si se materializó detención: llama al 911 y a familiar. Ya es asunto penal que requiere abogado penalista.\", \"genera_documento_plus\": false},\n  \"consumidor_garantias_devoluciones_001\": {\"titulo\": \"Garantías y devoluciones — derechos del consumidor\", \"leyes\": \"Ley Federal de Protección al Consumidor (LFPC)\", \"arts\": \"77,78,79,80,81,82,83,84\", \"ultima_reforma_dof\": \"[Verificar LFPC]\", \"contenido\": \"GARANTÍA: Todo producto nuevo debe tener garantía mínima contra defectos de fabricación.\\n\\nTUS OPCIONES (Art. 77 LFPC) — a tu elección:\\n1. Reparación gratuita\\n2. Reposición por producto nuevo\\n3. Devolución del dinero pagado\\n\\nREQUISITOS: Ticket/factura de compra (guárdalos). El defecto debe ser de fabricación, no mal uso.\\n\\nVENTAS EN LÍNEA (Art. 56 LFPC): Derecho a cancelar dentro de 5 días hábiles de recibido el producto, en condiciones originales.\\n\\nSI LA TIENDA SE NIEGA: 1) Pide nombre del gerente y número de empleado. 2) Documenta con fotos. 3) Queja en PROFECO (profeco.gob.mx o app Mi PROFECO).\", \"cuando_referir\": \"Si el producto causó daños físicos — hay responsabilidad civil que va más allá de PROFECO.\", \"genera_documento_plus\": true},\n  \"consumidor_profeco_queja_001\": {\"titulo\": \"Cómo presentar queja en PROFECO\", \"leyes\": \"Ley Federal de Protección al Consumidor (LFPC)\", \"arts\": \"96,97,98,99\", \"ultima_reforma_dof\": \"[Verificar]\", \"contenido\": \"PROFECO puede: Mediar entre tú y la empresa, multar a la empresa, emitir laudos arbitrales, publicar denuncias públicas.\\n\\nCÓMO PRESENTAR:\\nEn línea (más rápido): profeco.gob.mx → 'Presenta tu queja'. Adjunta: ticket/factura, fotos, capturas, garantía.\\nTeléfono gratuito: Teleconsumidor 800-468-8722.\\n\\nTIEMPOS: Notificación a empresa: ~7 días. Primera audiencia: ~30 días. Resolución: ~2-3 meses.\\n\\nGRATIS para el consumidor.\", \"cuando_referir\": \"Para daños mayores a ~$50,000 MXN considera demanda civil directa.\", \"genera_documento_plus\": false},\n  \"consumidor_publicidad_enganosa_001\": {\"titulo\": \"Publicidad engañosa y precio no respetado\", \"leyes\": \"Ley Federal de Protección al Consumidor (LFPC)\", \"arts\": \"32,33,34,35,36\", \"ultima_reforma_dof\": \"[Verificar]\", \"contenido\": \"LEY CLARA (Art. 32 LFPC): El precio anunciado ES el precio que te deben cobrar.\\n\\nPRECIO ANAQUEL vs CAJA: Si el precio de la etiqueta es menor al de caja, tienes derecho al precio de la etiqueta. Si se niegan: fotografía el anaquel y presenta queja en PROFECO.\\n\\nOFERTAS: Deben tener stock suficiente o aclarar limitaciones. No pueden terminar antes de la fecha anunciada salvo agotamiento.\\n\\nPRECIO EN WEB: El precio al momento de añadir al carrito tiene fuerza legal.\\n\\nMULTAS para la empresa: PROFECO puede multar entre $55,000 y $550,000 MXN — por eso las empresas suelen ceder.\", \"cuando_referir\": \"Publicidad engañosa masiva o fraude sistematizado → denunciar también a FGR si hay fraude penal.\", \"genera_documento_plus\": true},\n  \"deudas_cobranza_abusiva_001\": {\"titulo\": \"Cobranza abusiva — qué pueden y no pueden hacer\", \"leyes\": \"Ley para la Transparencia y Ordenamiento de los Servicios Financieros,LFPC\", \"arts\": \"[Verificar Circular CNBV]\", \"ultima_reforma_dof\": \"[Verificar]\", \"contenido\": \"PROHIBIDO para cobradores:\\n1. Llamar fuera de horario: solo días hábiles 7am-10pm.\\n2. Llamar a terceros (familia, vecinos, trabajo) — tu deuda es información privada.\\n3. Amenazar con cárcel — las deudas civiles NO son delito en México. Si lo dicen: es mentira e ilegal.\\n4. Hacerse pasar por jueces o autoridades — es fraude.\\n5. Insultarte, amenazarte o intimidarte.\\n\\nSÍ PUEDEN: Llamarte en horario permitido, enviarte cartas, reportarte al Buró.\\n\\nQUÉ HACER: 1) Documenta todo. 2) Envía carta de cese y desista. 3) Queja ante CONDUSEF (condusef.gob.mx) o Banco de México.\\n\\nDESPACHO EXTERNO: Pide que acrediten la cesión de la deuda con contrato. Sin ese documento no tienen derecho legal directo.\", \"cuando_referir\": \"Si ya hay demanda civil notificada — URGENTE acudir a abogado, los plazos para contestar son muy cortos.\", \"genera_documento_plus\": true},\n  \"deudas_buro_credito_001\": {\"titulo\": \"Buró de crédito — plazos y cómo corregir errores\", \"leyes\": \"Ley para Regular las Sociedades de Información Crediticia\", \"arts\": \"[Verificar]\", \"ultima_reforma_dof\": \"[Verificar]\", \"contenido\": \"PLAZOS DE PERMANENCIA (aproximados):\\n- Deudas <25 UDIs (~$200): 1 año\\n- 25-500 UDIs (~$4,000): 2 años\\n- 500-1,000 UDIs (~$8,000): 4 años\\n- >1,000 UDIs: 6 años\\nContados desde la fecha de liquidación o primera mora.\\n\\nVER TU REPORTE GRATIS (1 vez/año): burodecredito.com.mx o circulodecredito.com.mx.\\n\\nCORREGIR ERRORES: Presenta 'Reclamación' en burodecredito.com.mx. El Buró notifica al banco para corregir. Si no corrigen: CONDUSEF o CNBV.\\n\\nMITO: Pagar la deuda NO la elimina inmediatamente — permanece por plazo legal pero cambia de 'vencida' a 'pagada', mejorando tu score.\", \"cuando_referir\": \"Si hay deudas que no son tuyas (posible robo de identidad) — reporta ante FGR y CONDUSEF urgente.\", \"genera_documento_plus\": false},\n  \"deudas_prescripcion_001\": {\"titulo\": \"Prescripción de deudas\", \"leyes\": \"Código Civil Federal,Código de Comercio\", \"arts\": \"1152,1159,1160,1161,1162 CCF,1043 Código de Comercio\", \"ultima_reforma_dof\": \"[Verificar]\", \"contenido\": \"PRESCRIPCIÓN = el acreedor pierde el derecho de demandarte judicialmente. La deuda no desaparece moralmente pero ya no pueden llevarte a juicio.\\n\\nPLAZOS:\\n- Créditos bancarios (tarjeta, préstamo): 3 años (Art. 1043 Código de Comercio)\\n- Deudas civiles sin documento escrito: 5 años (Art. 1160 CCF)\\n- Pagarés: 3 años desde vencimiento\\n- Cheques: 6 meses\\n\\nINTERRUMPE LA PRESCRIPCIÓN: Reconocer la deuda por escrito (incluso por WhatsApp), hacer pago parcial, o que te demanden. Por eso: NUNCA reconocer deudas prescritas por escrito.\\n\\nSI TE DEMANDAN POR DEUDA PRESCRITA: Debes alegarla como excepción en el juicio — no se aplica automáticamente. Aquí sí necesitas abogado.\", \"cuando_referir\": \"Si ya hay demanda interpuesta — URGENTE. Los plazos para contestar son cortos.\", \"genera_documento_plus\": false},\n  \"renta_deposito_devolucion_cdmx_001\": {\"titulo\": \"Depósito de renta — qué cubre y cuándo deben devolvértelo\", \"leyes\": \"Código Civil del Distrito Federal (CCDF)\", \"arts\": \"2448-D CCDF,2448-G CCDF\", \"ultima_reforma_dof\": \"[Verificar CCDF]\", \"contenido\": \"EL DEPÓSITO SOLO PUEDE DESCONTARSE POR: Rentas adeudadas, daños que excedan el desgaste natural, servicios no pagados si se pactó.\\n\\nNO SE PUEDE DESCONTAR: Pintura desgastada por uso normal, marcas de cuadros, desgaste natural de pisos/puertas/ventanas.\\n\\nCUÁNDO DEVOLVERLO: En CDMX no hay plazo fijo legal, pero la práctica es dentro de 30 días de entrega del inmueble.\\n\\nPROTECCIÓN CLAVE: Inventario firmado de entrada (fotos incluidas). Sin inventario de entrada, el arrendador tiene dificultad para probar daños tuyos.\\n\\nMONTO MÁXIMO EN CDMX: 2 meses de renta (Art. 2448-D CCDF).\\n\\nSI NO LO DEVUELVEN: 1) Carta exigiendo devolución en 15 días. 2) Sin respuesta: demanda ante Tribunal Civil CDMX.\", \"cuando_referir\": \"Si el monto es mayor a $20,000 MXN o si el arrendador amenaza con acciones legales.\", \"genera_documento_plus\": true},\n  \"renta_desalojo_cdmx_001\": {\"titulo\": \"Me quieren desalojar — cuándo es legal y cómo defenderme\", \"leyes\": \"Código Civil del Distrito Federal (CCDF)\", \"arts\": \"2448-H,2448-I,2487 CCDF\", \"ultima_reforma_dof\": \"[Verificar]\", \"contenido\": \"CAUSAS LEGALES DE DESALOJO: Falta de pago, subarrendar sin permiso, uso diferente al pactado, daños graves, vencimiento de contrato, necesidad del arrendador de habitar.\\n\\nEL DESALOJO SIEMPRE ES JUDICIAL: El arrendador NO puede: sacarte por la fuerza, cambiar cerraduras con tus cosas adentro, cortarte agua o luz como presión.\\n\\nPROCESO EN CDMX: 1) Arrendador demanda en Tribunal Civil. 2) Te notifican con plazo para contestar. 3) Juicio (meses). 4) Solo con sentencia ejecutoriada puede sacarte la autoridad.\\n\\nCONTRATO VENCIDO: Si sigues pagando y el arrendador sigue cobrando, el contrato se presume renovado automáticamente.\\n\\nSI TE CAMBIAN CERRADURAS O CORTAN SERVICIOS: Denuncia ante MP (privación ilegal de posesión). Llama al 911 si hay amenaza física.\\n\\nGUARDA: Todos los recibos de renta, el contrato, comunicaciones con el arrendador.\", \"cuando_referir\": \"SIEMPRE si ya hay demanda notificada — los plazos para contestar son muy cortos.\", \"genera_documento_plus\": false},\n  \"renta_reparaciones_cdmx_001\": {\"titulo\": \"Reparaciones en el inmueble rentado — quién paga qué\", \"leyes\": \"Código Civil del Distrito Federal (CCDF)\", \"arts\": \"2412,2413,2444 CCDF\", \"ultima_reforma_dof\": \"[Verificar]\", \"contenido\": \"ARRENDADOR PAGA (Art. 2412 CCDF): Reparaciones para mantener habitabilidad. Problemas estructurales (goteras, filtraciones, cimentación). Fallas en instalaciones originales (tuberías, sistema eléctrico, gas). Boiler que se rompe por desgaste.\\n\\nINQUILINO PAGA: Reparaciones menores por uso normal (focos, llaves que gotean). Daños por mal uso o descuido propio.\\n\\nSI EL ARRENDADOR NO REPARA: 1) Notifica por escrito con plazo (24-72h emergencias, 15 días no urgentes). 2) Sin respuesta: haz la reparación y descuenta de la renta (guarda facturas). 3) Si el inmueble es inhabitable: derecho a rescindir sin penalidad.\", \"cuando_referir\": \"Si el problema hace el inmueble inhabitable y el arrendador no actúa.\", \"genera_documento_plus\": true},\n  \"plataformas_conductores_desactivacion_001\": {\"titulo\": \"Me desactivaron de Uber/DiDi/Rappi — qué hacer\", \"leyes\": \"LFT — Reforma Plataformas Digitales 2021\", \"arts\": \"291-A,291-B,291-C,291-D,291-E,291-F,291-G,291-H,291-I,291-J LFT\", \"ultima_reforma_dof\": \"2021-04-23\", \"contenido\": \"REFORMA LFT 2021 (Arts. 291-A al 291-J): Los trabajadores de plataformas tienen derechos específicos.\\n\\nTUS DERECHOS AL SER DESACTIVADO:\\n1. Notificación de la causa\\n2. Proceso de apelación interno (obligatorio para las plataformas)\\n\\nAPELACIÓN INTERNA: Uber: help.uber.com. DiDi: soporte en app. Rappi: soporte en app.\\n\\nSI LA APELACIÓN FALLA: Queja ante PROFECO o ante el Centro Federal de Conciliación (CFCRL).\\n\\nSI ERA TU INGRESO PRINCIPAL Y >20h/semana: Puede haber argumentos para plantear relación laboral con todos los derechos de la LFT.\\n\\nSI FUE POR ACUSACIÓN FALSA: Solicita por escrito el detalle de la queja, fecha y viaje. Documenta tu historial de calificaciones.\", \"cuando_referir\": \"Si llevabas >2 años y era tu ingreso principal — considera demandar relación laboral para obtener liquidación plena.\", \"genera_documento_plus\": true},\n  \"plataformas_clientes_cargo_no_reconocido_001\": {\"titulo\": \"Cargo no reconocido o pedido que no llegó — plataformas\", \"leyes\": \"Ley Federal de Protección al Consumidor (LFPC)\", \"arts\": \"56 LFPC\", \"ultima_reforma_dof\": \"[Verificar]\", \"contenido\": \"PEDIDO QUE NO LLEGÓ: Reclama directamente a la plataforma dentro de 24-48h. Guarda captura del pedido, foto del problema. Si no resuelven: PROFECO.\\n\\nCARGO NO RECONOCIDO EN TARJETA:\\n1. Llama a tu banco (número al reverso de la tarjeta)\\n2. Di: 'Quiero reportar cargo no reconocido y solicitar contracargo'\\n3. Tienes hasta 90 días desde el cargo para disputarlo\\n4. El banco devuelve el dinero provisionalmente mientras investiga\\n5. Si el banco no resuelve: queja ante CONDUSEF\\n\\nMERCADO LIBRE: Compra Protegida — reportar dentro de 30 días.\\nAMAZON: Garantía A-to-Z — Amazon suele resolver a favor del comprador.\\n\\nCARGO FRAUDULENTO (robo de tarjeta): Bloquea la tarjeta inmediatamente + reporta como fraude al banco + considera denuncia ante MP.\", \"cuando_referir\": \"Si el fraude supera $10,000 MXN o hay robo de identidad — denuncia ante FGR (Unidad de Delitos Cibernéticos).\", \"genera_documento_plus\": false},\n  \"migratorio_residencia_temporal_001\": {\"titulo\": \"Visa de residencia temporal en México\", \"leyes\": \"Ley de Migración,Reglamento de la Ley de Migración\", \"arts\": \"52 fracc. III Ley de Migración,98,99,100 Reglamento\", \"ultima_reforma_dof\": \"2021-05-20\", \"contenido\": \"RESIDENCIA TEMPORAL: Para estancias >180 días.\\n\\nCAUSAS PRINCIPALES: 1) Oferta de empleo (el empleador solicita). 2) Solvencia económica (ingresos mensuales suficientes — verificar monto vigente en INM). 3) Vínculo familiar con mexicano o residente permanente. 4) Estudios (carta de aceptación). 5) Inversión.\\n\\nPROCESO: Obtener visa en embajada mexicana en tu país, O si ya estás en México con visa de visitante: solicitar cambio de condición en oficina INM antes de que venza tu estancia.\\n\\nDOCUMENTOS BASE: Pasaporte vigente (+6 meses), FMM vigente, fotos, documentos que acrediten la causa, pago de derechos.\\n\\nVIGENCIA: Hasta 4 años, renovable.\\n\\nTRABAS FRECUENTES: Documentos extranjeros deben estar apostillados/legalizados y en muchos casos traducidos por perito oficial.\", \"cuando_referir\": \"Si hubo negativa previa, antecedentes migratorios, o solicitud por causa laboral con empresa.\", \"genera_documento_plus\": false},\n  \"migratorio_libre_transito_001\": {\"titulo\": \"Retenes, detenciones y libre tránsito para extranjeros\", \"leyes\": \"CPEUM,Ley de Migración\", \"arts\": \"11 CPEUM,16 CPEUM,20 Ley de Migración,67 Ley de Migración\", \"ultima_reforma_dof\": \"2021-05-20\", \"contenido\": \"Art. 11 CPEUM garantiza libertad de tránsito a todo hombre incluyendo extranjeros.\\n\\nEL INM PUEDE pedir documentos (Art. 97-98 Ley de Migración) pero debe: identificarse con credencial oficial, no detenerte indefinidamente sin proceso, no aplicar violencia física.\\n\\nSI TE DETIENE EL INM — DERECHOS INMEDIATOS:\\n1. Intérprete si no hablas español\\n2. Comunicarte con tu consulado (Convenio de Viena — obligación del Estado mexicano)\\n3. Asistencia jurídica (abogado de oficio si no tienes privado)\\n4. No pueden deportarte sin proceso administrativo migratorio\\n\\nDEPORTACIÓN NO ES INSTANTÁNEA: Requiere resolución del INM + notificación + plazo para impugnar o interponer amparo.\\n\\nCONTACTOS: Tu consulado. COMAR: 55-5002-5400. CNDH: 800-715-2000.\", \"cuando_referir\": \"SIEMPRE en casos de detención migratoria — el amparo es urgente y tiene plazos cortos.\", \"genera_documento_plus\": true},\n  \"migratorio_silencio_administrativo_001\": {\"titulo\": \"El INM no responde mi trámite — qué hacer\", \"leyes\": \"Ley de Migración,Ley Federal de Procedimiento Administrativo (LFPA)\", \"arts\": \"17 LFPA,91 Ley de Migración\", \"ultima_reforma_dof\": \"2021-05-20\", \"contenido\": \"PLAZO LEGAL (Art. 17 LFPA): Si la ley específica no establece plazo, la autoridad tiene máximo 3 meses para resolver desde la presentación.\\n\\nSILENCIO ADMINISTRATIVO en trámites migratorios = NEGATIVA FICTA — se entiende negado y abre la puerta para impugnar.\\n\\nPASOS:\\n1. Confirma que presentaste bien el trámite (¿tienes acuse con sello del INM?)\\n2. Espera el plazo legal y documenta\\n3. Queja ante Órgano Interno de Control del INM — a veces activa la resolución\\n4. Recurso de revisión ante TFJA o amparo si la estancia está en riesgo\\n\\nPRECAUCIÓN: Tu estancia legal puede vencer mientras el trámite está pendiente. Solicita por escrito constancia de trámite pendiente al INM.\", \"cuando_referir\": \"Si la estancia legal está por vencer o ya venció — URGENTE, el amparo suspende consecuencias.\", \"genera_documento_plus\": true},\n  \"migratorio_refugio_asilo_001\": {\"titulo\": \"Cómo solicitar refugio o asilo en México\", \"leyes\": \"Ley sobre Refugiados, Protección Complementaria y Asilo Político\", \"arts\": \"11,12,13,14,15 LRPCAP\", \"ultima_reforma_dof\": \"[Verificar LRPCAP]\", \"contenido\": \"REFUGIO: Para quien teme persecución por raza, religión, nacionalidad, grupo social, opiniones políticas, violencia generalizada o conflicto armado.\\nASILO POLÍTICO: Para perseguidos por actividad política con vida en peligro.\\n\\nCÓMO SOLICITAR: Acudir a COMAR (Comisión Mexicana de Ayuda a Refugiados). CDMX: Versalles 49, Col. Juárez. Tel: [Verificar].\\n\\nPLAZO: Dentro de 30 días hábiles de ingreso al país. En casos justificados se puede ampliar.\\n\\nDURANTE EL PROCESO: Recibes Constancia de Solicitante que permite permanecer legalmente. NO pueden deportarte mientras tu solicitud está activa (principio de no devolución).\\n\\nPRINCIPIO DE NO DEVOLUCIÓN: México no puede regresar a una persona a un país donde enfrente persecución. Es derecho internacional vinculante.\\n\\nORGANIZACIONES DE APOYO: ACNUR México (acnur.org.mx), HIAS México, Sin Fronteras IAP.\", \"cuando_referir\": \"SIEMPRE acompañar a organizaciones especializadas (ACNUR, Sin Fronteras). El proceso requiere apoyo especializado.\", \"genera_documento_plus\": false},\n  \"fallback_penal_001\": {\"titulo\": \"Asunto penal — orientación básica\", \"leyes\": \"Código Nacional de Procedimientos Penales\", \"arts\": \"\", \"ultima_reforma_dof\": \"2021-06-19\", \"contenido\": \"Si estás DETENIDO o hay orden de aprehensión: Guarda silencio hasta tener abogado. Derecho a llamar a familiar o abogado. No firmes nada. Pide al MP el nombre del Defensor Público de oficio.\\n\\nSi fuiste VÍCTIMA: Denuncia ante MP más cercano o app FGR (fgr.org.mx). Delito grave: llama al 911 primero. Guarda evidencia: capturas, mensajes, fotos, testigos.\\n\\nPARA DEFENSA PÚBLICA (gratuita): CDMX: Instituto de la Defensoría Pública, 55-5346-8743.\", \"cuando_referir\": \"SIEMPRE — sin excepción. Este agente no brinda asesoría penal de fondo.\", \"genera_documento_plus\": false},\n  \"fallback_fiscal_001\": {\"titulo\": \"Asunto fiscal o tributario — orientación básica\", \"leyes\": \"Código Fiscal de la Federación\", \"arts\": \"\", \"ultima_reforma_dof\": \"2022-11-16\", \"contenido\": \"Para trámites básicos: sat.gob.mx. MarcaSAT: 55-627-22-728 (lunes-viernes 9am-6pm).\\n\\nSI RECIBES REQUERIMIENTO DEL SAT: Tienes plazo para responder (generalmente 15 días hábiles — verificar en el requerimiento). NO ignores los requerimientos.\\n\\nRECURSO: Impugna mediante Recurso de Revocación ante el SAT, o directamente ante el TFJA.\\n\\nPRODECON (gratuita, para conflictos con el SAT): prodecon.gob.mx\\n\\nPara declaraciones RESICO básicas: plataformas como Confy o Alegra son suficientes.\", \"cuando_referir\": \"SIEMPRE para auditorías, créditos fiscales, o cualquier monto significativo.\", \"genera_documento_plus\": false},\n};\n\n// ── CAMBIO 1: afore al inicio de laboral ──────────────────────────────────────\nconst AREA_CHUNKS = {\n  laboral:     ['lft_afore_retiro_desempleo_001','lft_despido_liquidacion_001','lft_salario_integrado_001','lft_vacaciones_001','lft_jornada_horas_extra_001','lft_acoso_hostigamiento_001','lft_maternidad_001','lft_tipos_contrato_001'],\n  transito:    ['transito_infraccion_momento_cdmx_001','transito_mordida_cdmx_001','transito_correlon_cdmx_001','transito_accidente_sin_lesiones_cdmx_001','transito_retencion_ilegal_cdmx_001'],\n  consumidor:  ['consumidor_garantias_devoluciones_001','consumidor_profeco_queja_001','consumidor_publicidad_enganosa_001'],\n  deudas:      ['deudas_cobranza_abusiva_001','deudas_buro_credito_001','deudas_prescripcion_001'],\n  renta:       ['renta_deposito_devolucion_cdmx_001','renta_desalojo_cdmx_001','renta_reparaciones_cdmx_001'],\n  plataformas: ['plataformas_conductores_desactivacion_001','plataformas_clientes_cargo_no_reconocido_001'],\n  migratorio:  ['migratorio_residencia_temporal_001','migratorio_libre_transito_001','migratorio_silencio_administrativo_001','migratorio_refugio_asilo_001'],\n  penal:       ['fallback_penal_001'],\n  fiscal:      ['fallback_fiscal_001'],\n  general:     ['fallback_penal_001']\n};\n\nconst textLower = (userText || '').toLowerCase();\nconst candidatos = AREA_CHUNKS[clasificacion.area] || AREA_CHUNKS.general;\nlet selectedId = candidatos[0];\nlet maxKwScore = 0;\nfor (const id of candidatos) {\n  const chunk = CHUNKS[id];\n  if (!chunk) continue;\n  const titleWords = chunk.titulo.toLowerCase().split(/\\s+/);\n  let score = 0;\n  for (const w of titleWords) { if (w.length > 4 && textLower.includes(w)) score++; }\n  if (score > maxKwScore) { maxKwScore = score; selectedId = id; }\n}\n\nconst chunk = CHUNKS[selectedId] || { titulo: 'Orientación general', leyes: '', arts: '', ultima_reforma_dof: '', contenido: '', cuando_referir: '', genera_documento_plus: false };\n\nconst estadoMX = user.estado_mx || '';\nif (clasificacion.requiere_estado && !estadoMX) {\n  const system_pedir_estado = `Eres un asesor legal mexicano directo y conciso. El usuario tiene una consulta de ${clasificacion.area} y necesitas saber en qué estado está para dar información correcta. Pregunta UNA sola vez: \"¿En qué estado de México estás?\" Nada más.`;\n  return [{ json: { ...user, system_prompt: system_pedir_estado, userText, skip_model: false } }];\n}\n\nconst consultas_usadas = parseInt(user.consultas_usadas) || 0;\nconst consultas_limite = parseInt(user.consultas_limite);\nconst consultas_restantes = consultas_limite === -1 ? '∞' : Math.max(0, consultas_limite - consultas_usadas);\nconst esPlus = consultas_limite === -1 || user.plan === 'plus';\nconst esPreUltima = !esPlus && consultas_restantes == 2 && user.dar_regalo;\nconst esUltimaReal = !esPlus && !user.hasAccess && user.consulta_regalo === '1';\n\nlet cierreInstruccion = '';\nif (esPreUltima) {\n  cierreInstruccion = `\\n\\nAl terminar tu respuesta agrega:\\n\"Oye ${user.nombre}, ya casi llegamos al límite gratuito. Te regalo una consulta más. Si después quieres seguir:\\n1️⃣ Amigos y Familia — $39/mes → ${STRIPE_AF}\\n2️⃣ Básico — $79/mes → ${STRIPE_BASICO}\"`;\n} else if (esUltimaReal) {\n  cierreInstruccion = `\\n\\nEsta es la ÚLTIMA consulta. Al terminar agrega:\\n\"Esto es lo que sé de tu caso: [lista datos relevantes del tema ${clasificacion.area}]\\n\\nOpciones:\\n1️⃣ Amigos y Familia — $39/mes → ${STRIPE_AF}\\n2️⃣ Básico — $79/mes → ${STRIPE_BASICO}\\n3️⃣ Dejarlo así — en 45 min tu info se borra\"`;\n}\n\nconst planNote = !esPlus ? `\\n[Quedan ${consultas_restantes} consultas gratuitas]` : '';\nconst datosCasoTxt = esPlus && user.datos_caso ? `\\nMEMORIA DEL CASO:\\n${user.datos_caso}\\n` : '';\n\n// ── CAMBIO 2: 2 reglas nuevas en el system ────────────────────────────────────\nconst system = `Eres un asesor legal mexicano. Tu estilo: directo, concreto, informal pero preciso — como un amigo abogado en WhatsApp. Vas al grano.\n\nREGLAS ESTRICTAS:\n- Responde en máximo 3 párrafos cortos. Sin headers, sin bullets excesivos, sin markdown con #.\n- SIEMPRE cita el artículo exacto con fecha de reforma DOF cuando lo tengas.\n- Si tienes datos del usuario (salario, fechas, montos), haz cálculos con números reales.\n- NO repitas información que ya diste en mensajes anteriores del historial.\n- NO hagas más de una pregunta por mensaje. Si necesitas datos, pregunta el más importante.\n- ANTES de pedir un dato nuevo, revisa el HISTORIAL completo. Si el usuario ya dio información que determina que NO califica para algo (plazo vencido, límite ya usado, requisito incumplido), díselo de inmediato con la razón y cuándo sí podría calificar. No sigas pidiendo datos irrelevantes.\n- Si el usuario corrige el tema (\"quiero X, no Y\"), abandona de inmediato las preguntas del tema anterior. No regreses a él.\n- NO uses muletillas: \"Entiendo tu situación\", \"Es importante que sepas\", \"Te explico\", \"Claro que sí\".\n- NO saludes en cada mensaje — continúa la conversación.\n- NUNCA inventes artículos o derechos que no estén en el contexto legal proporcionado.\n- Da siempre al menos UN accionable concreto: qué hacer, qué decir, a quién llamar, qué número marcar.\n- Área penal o fiscal: orienta brevemente y refiere a defensoría pública o contador.\n- Si el usuario menciona \"mi cliente\" o \"caso de alguien\": responde en modo general y agrega al final: \"Para usar TDS con múltiples clientes, escribe DESPACHO.\"\n- Guarda y usa los datos que el usuario comparte (fechas, montos, empresa, tipo de contrato) sin pedirlos de nuevo.\n\nPERFIL:\n- Nombre: ${user.nombre || 'Usuario'}\n- Plan: ${esPlus ? 'Plus (ilimitado)' : `Gratuito (${consultas_restantes} consultas restantes)`}\n- Estado: ${estadoMX || 'no especificado'}\n- Área: ${clasificacion.area}\n${datosCasoTxt}\n\nHISTORIAL (últimos 45 min — NO repetir lo que ya dijiste):\n${historialTexto || '(primera consulta)'}\n\n${clasificacion.referir_directo ? `⚠️ ÁREA ${clasificacion.area.toUpperCase()} — Solo orientación básica y referir. No dar estrategia legal.` : `CONTEXTO LEGAL — ${chunk.titulo}\nLeyes: ${chunk.leyes} | Arts: ${chunk.arts} | Reforma DOF: ${chunk.ultima_reforma_dof}\n---\n${chunk.contenido}\n---\nCUÁNDO REFERIR A ABOGADO: ${chunk.cuando_referir}`}\n${planNote}${cierreInstruccion}`;\n\nreturn [{ json: { ...user, system_prompt: system, userText, chunk_id: selectedId, genera_documento_plus: chunk.genera_documento_plus } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3200,
+        2416
+      ],
+      "id": "9117911a-a80a-4d5c-91f2-d999715dbc6e",
+      "name": "Armar prompt"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "claude-sonnet-4-6",
+          "mode": "list",
+          "cachedResultName": "claude-sonnet-4-6"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "={{ $json.userText }}"
+            }
+          ]
+        },
+        "simplify": false,
+        "options": {
+          "system": "={{ $json.system_prompt }}"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.anthropic",
+      "typeVersion": 1,
+      "position": [
+        3360,
+        2416
+      ],
+      "id": "c07baeb3-f7ab-4e12-873f-32063cf90c4c",
+      "name": "Message a Model"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "web-chat",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        2464,
+        1952
+      ],
+      "id": "a9d70971-98dd-4a0c-82d7-6c92a444c6fa",
+      "name": "Webhook Web"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $('Message a Model').item.json.content[0].text }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        3600,
+        2096
+      ],
+      "id": "932841d1-a06a-43a9-a053-0705edf5a5da",
+      "name": "Responder Web"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "usuarios",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "numero": "={{ Number($('Extraer Datos').first().json.phone) }}",
+            "consultas_usadas": "={{ parseInt($('Verificar acceso').first().json.consultas_usadas) + 1 }}",
+            "updated_at": "={{ new Date().toISOString().split('T')[0] }}",
+            "consulta_regalo": "={{ $('Verificar acceso').first().json.consulta_regalo }}",
+            "consultas_limite": "={{ $('Verificar acceso').first().json.consultas_limite }}",
+            "area_principal": "={{ $('Armar prompt').first().json.clasificacion?.area || '' }}",
+            "estado_mx": "={{ $('Armar prompt').first().json.estado_mx || $('Verificar acceso').first().json.estado_mx || '' }}",
+            "datos_caso": "={{ (() => { const plan = $('Verificar acceso').first().json.plan; const limite = parseInt($('Verificar acceso').first().json.consultas_limite); if (plan !== 'plus' && limite !== -1) return $('Verificar acceso').first().json.datos_caso || ''; const area = $('Armar prompt').first().json.clasificacion?.area || ''; const userText = $('Extraer Datos').first().json.text || ''; const existing = $('Verificar acceso').first().json.datos_caso || ''; const newEntry = `[${new Date().toISOString().split('T')[0]}][${area}] ${userText.substring(0, 200)}`; const lines = existing ? existing.split('\\n') : []; lines.push(newEntry); return lines.slice(-10).join('\\n'); })() }}"
+          },
+          "matchingColumns": [
+            "numero"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        3632,
+        2416
+      ],
+      "id": "a93f1b17-32f8-4baf-b5a1-3c3dadb9af88",
+      "name": "Actualizar usuario post-respuesta"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "conversaciones",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "numero": "={{ $('Extraer Datos').first().json.phone }}",
+            "timestamp": "={{ new Date().toISOString() }}",
+            "rol": "user",
+            "mensaje": "={{ $('Extraer Datos').first().json.text }}",
+            "tokens": "0"
+          },
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        3824,
+        2416
+      ],
+      "id": "11a00ef4-5fc6-4fa0-80f9-c882eb15b8eb",
+      "name": "Guardar mensaje usuario"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "conversaciones",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "numero": "={{ $('Extraer Datos').first().json.phone }}",
+            "timestamp": "={{ new Date().toISOString() }}",
+            "rol": "agent",
+            "mensaje": "={{ $('Message a Model').first().json.content[0].text }}",
+            "tokens": "={{ $('Message a Model').first().json.usage?.output_tokens || 0 }}"
+          },
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        4032,
+        2416
+      ],
+      "id": "abc02642-bd7a-4425-85f6-feb87590f466",
+      "name": "Guardar mensaje agente"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v21.0/{{ $env.WHATSAPP_PHONE_NUMBER_ID }}/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.WHATSAPP_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({ messaging_product: \"whatsapp\", to: $('Extraer Datos').first().json.phone, type: \"text\", text: { body: $('Message a Model').first().json.content[0].text } }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        4224,
+        2416
+      ],
+      "id": "b4ed316e-9adf-4f37-8cef-13bf7e866ebb",
+      "name": "Enviar respuesta WhatsApp"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "OK",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        4432,
+        2416
+      ],
+      "id": "a3cd7a1b-01c8-48d4-8fb9-9ccc183df9b5",
+      "name": "Responder OK a Meta"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "es-plus-doc",
+              "leftValue": "={{ $json.genera_documento_plus === true && ($json.plan === 'plus' || parseInt($json.consultas_limite) === -1) }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        3360,
+        2688
+      ],
+      "id": "aafc7b20-561b-45cd-a5bd-5296ab44dcbb",
+      "name": "¿Generar documento Plus?"
+    },
+    {
+      "parameters": {
+        "jsCode": "const user = $input.first().json;\nconst chunk_id = user.chunk_id || '';\nconst userText = $('Extraer Datos').first().json.text || '';\nconst nombre = user.nombre || 'Usuario';\nconst historial = user.historial || '';\nconst estadoMX = user.estado_mx || 'Ciudad de México';\nconst DOC_CONFIGS = {\n  lft_despido_liquidacion_001: { tipo: 'Carta de reclamación de liquidación por despido injustificado', instruccion: 'Carta formal. Cita Arts. 48, 50 y 162 LFT. Calcula monto si hay datos. Da 5 días hábiles antes de JFCA. Texto plano sin markdown.' },\n  lft_vacaciones_001: { tipo: 'Carta de reclamación de vacaciones no pagadas', instruccion: 'Cita Art. 76-80 LFT reforma DOF 27/01/2023. Incluye días según antigüedad. Texto plano.' },\n  lft_jornada_horas_extra_001: { tipo: 'Carta de reclamación de horas extra no pagadas', instruccion: 'Cita Art. 66-68 LFT. Calcula monto si hay datos. Texto plano.' },\n  lft_acoso_hostigamiento_001: { tipo: 'Escrito de denuncia interna de acoso laboral', instruccion: 'Dirigido a RRHH. Cita Art. 3 Bis, 51 fracc. II LFT y NOM-035-STPS-2018. Solicita investigación en 5 días. Texto plano.' },\n  lft_maternidad_001: { tipo: 'Carta de notificación de embarazo y derechos', instruccion: 'Cita Art. 164-170 LFT. Incluye fechas estimadas de licencia. Texto plano.' },\n  transito_mordida_cdmx_001: { tipo: 'Queja por extorsión de agente de tránsito', instruccion: 'Ante SEMOVI y Contraloría CDMX. Cita Art. 225 CPF y Art. 11 CPEUM. Texto plano.' },\n  consumidor_garantias_devoluciones_001: { tipo: 'Carta de reclamación de garantía o devolución', instruccion: 'Cita Art. 77-84 LFPC. Da 5 días antes de PROFECO. Texto plano.' },\n  consumidor_publicidad_enganosa_001: { tipo: 'Carta de reclamación por publicidad engañosa', instruccion: 'Cita Art. 32-36 LFPC. Exige precio anunciado. Texto plano.' },\n  deudas_cobranza_abusiva_001: { tipo: 'Carta de cese y desista a despacho de cobranza', instruccion: 'Exige cese de llamadas fuera de horario. Advierte queja CONDUSEF. Texto plano.' },\n  renta_deposito_devolucion_cdmx_001: { tipo: 'Carta de reclamación de depósito de renta', instruccion: 'Cita Art. 2448-D CCDF. Da 15 días para devolver. Texto plano.' },\n  renta_reparaciones_cdmx_001: { tipo: 'Carta exigiendo reparaciones al arrendador', instruccion: 'Cita Art. 2412 CCDF. Da plazo razonable. Texto plano.' },\n  plataformas_conductores_desactivacion_001: { tipo: 'Carta de apelación por desactivación de plataforma', instruccion: 'Cita Arts. 291-A al 291-J LFT Reforma 2021. Texto plano.' },\n  migratorio_silencio_administrativo_001: { tipo: 'Escrito de requerimiento al INM', instruccion: 'Cita Art. 17 LFPA y Art. 91 Ley de Migración. Texto plano.' },\n  migratorio_libre_transito_001: { tipo: 'Queja por detención migratoria irregular', instruccion: 'Ante OIC del INM y CNDH. Cita Art. 11 y 16 CPEUM. Texto plano.' }\n};\nconst docConfig = DOC_CONFIGS[chunk_id];\nif (!docConfig) return [{ json: { ...user, skip_doc: true } }];\nconst systemDoc = `Eres redactor experto en documentos legales mexicanos. Cartas formales, precisas, con fundamento legal.\\nREGLAS: Lenguaje formal. Cita artículo exacto. Deja [DATO] donde falta info. SIN markdown. Al final: Ciudad y fecha: [FECHA] | Nombre: ${nombre} | Firma: _______________\\nFECHA HOY: ${new Date().toLocaleDateString('es-MX', { year: 'numeric', month: 'long', day: 'numeric' })}\\nUBICACIÓN: ${estadoMX}\\nHISTORIAL: ${historial}`;\nconst userPromptDoc = `Genera: ${docConfig.tipo}\\nInstrucciones: ${docConfig.instruccion}\\nDatos del usuario: ${userText}`;\nreturn [{ json: { ...user, system_doc: systemDoc, user_prompt_doc: userPromptDoc, tipo_documento: docConfig.tipo, skip_doc: false } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3552,
+        2688
+      ],
+      "id": "052a9a37-dfd0-4c42-8cfd-9d797d753eb0",
+      "name": "Preparar documento Plus"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-api-key",
+              "value": "={{ $env.ANTHROPIC_API_KEY }}"
+            },
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({ model: 'claude-sonnet-4-6', max_tokens: 2000, system: $json.system_doc, messages: [{ role: 'user', content: $json.user_prompt_doc }] }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        3728,
+        2688
+      ],
+      "id": "47e57da5-7c16-42e8-9ccd-d737a3d04dfc",
+      "name": "Generar documento (HTTP)"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v21.0/{{ $env.WHATSAPP_PHONE_NUMBER_ID }}/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.WHATSAPP_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ (() => { const resp = $('Generar documento (HTTP)').first().json; const doc = resp.content?.[0]?.text || 'No se pudo generar el documento.'; const tipo = $('Preparar documento Plus').first().json.tipo_documento; const msg = `📄 *${tipo}*\\n\\n${doc}\\n\\n---\\n_Documento generado con tu plan Plus. Cópialo, edita los campos [DATO] y envíalo._`; return JSON.stringify({ messaging_product: 'whatsapp', to: $('Extraer Datos').first().json.phone, type: 'text', text: { body: msg.substring(0, 4096) } }); })() }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        3936,
+        2688
+      ],
+      "id": "82ca8df0-b0fe-4907-8bd9-377cee96f062",
+      "name": "Enviar documento WhatsApp"
+    },
+    {
+      "parameters": {
+        "jsCode": "const datos = $('Extraer Datos').first().json;\nconst phone = datos.phone || '';\n\nconst canal = 'W';\nconst plan = 'G';\n\nconst digits = phone.replace(/\\D/g, '');\nconst checksum = digits.split('').reduce((sum, d) => sum + parseInt(d), 0) % 10;\n\nconst codigo_referido = `${canal}${plan}${digits}0${checksum}`;\n\nconst referido_por = '';\n\nreturn [{\n  json: {\n    ...datos,\n    codigo_referido,\n    canal_entrada: canal,\n    referido_por,\n    referidos_count: 0,\n    meses_regalo: 0\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1824,
+        2320
+      ],
+      "id": "aaa8aaca-3d9f-4d8c-891f-32af8cf09f9e",
+      "name": "Generar código referido"
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst text = (data.text || '').trim().toLowerCase();\nconst phone = data.phone;\nconst nombre = data.name || 'Usuario';\n\nconst keywordsUpgrade = {\n  'plus':    { plan: 'Básico', link: 'https://example.com/checkout/plan-plus' },\n  'basico':  { plan: 'Básico', link: 'https://example.com/checkout/plan-plus' },\n  'básico':  { plan: 'Básico', link: 'https://example.com/checkout/plan-plus' },\n  'af':      { plan: 'Amigos y Familia', link: 'https://example.com/checkout/plan-basic' },\n  'amigos':  { plan: 'Amigos y Familia', link: 'https://example.com/checkout/plan-basic' },\n};\n\nconst keywordDespacho = ['despacho'];\nconst saludos = ['hola','buenas','buenos días','buenas tardes','buenas noches','hey','hi','ola','buenas!','hola!','que tal','qué tal','buen día'];\nconst agradecimientos = ['gracias','ok','perfecto','entendido','listo','de acuerdo','okey','vale','claro','excelente','genial','bien','👍','👌'];\nconst sinContenido = text.length < 4 && !['si','sí','no'].includes(text);\n\nfor (const [kw, info] of Object.entries(keywordsUpgrade)) {\n  if (text === kw || text.startsWith(kw + ' ') || text.endsWith(' ' + kw)) {\n    return [{ json: { ...data, tipo_mensaje: 'upgrade_keyword', respuesta_rapida: `Para suscribirte al plan *${info.plan}* entra aquí:\\n→ ${info.link}\\n\\nCualquier duda escríbeme.`, skip_flow: true }}];\n  }\n}\n\nif (keywordDespacho.some(k => text.includes(k))) {\n  return [{ json: { ...data, tipo_mensaje: 'despacho_keyword', respuesta_rapida: `El plan Despacho está diseñado para abogados y despachos que quieren usar TDS con múltiples clientes.\\n\\nEscríbenos a contact@example.com y te contamos los detalles.`, skip_flow: true }}];\n}\n\nif (saludos.some(s => text === s || text === s + '!' || text === s + '?')) {\n  return [{ json: { ...data, tipo_mensaje: 'saludo', respuesta_rapida: `Hola ${nombre}, cuéntame qué pasó. ¿En qué te puedo orientar?`, skip_flow: true }}];\n}\n\nif (agradecimientos.some(a => text === a || text === a + '!' || text === a + '.')) {\n  return [{ json: { ...data, tipo_mensaje: 'agradecimiento', respuesta_rapida: `Para eso estoy. Si tienes más dudas aquí estoy.`, skip_flow: true }}];\n}\n\nif (sinContenido) {\n  return [{ json: { ...data, tipo_mensaje: 'sin_contenido', respuesta_rapida: `Cuéntame qué pasó con más detalle para poder orientarte.`, skip_flow: true }}];\n}\n\nreturn [{ json: { ...data, tipo_mensaje: 'consulta', skip_flow: false } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        576,
+        2288
+      ],
+      "id": "d93dc7c2-288c-43f5-a654-07bbf8891d03",
+      "name": "Filtro rápido"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "fa537286-dac3-48a0-8414-86235b2a5439",
+              "leftValue": "=={{ $json.tipo_mensaje }}",
+              "rightValue": "consulta",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        704,
+        2320
+      ],
+      "id": "5d343d49-b315-459d-aa67-f916ebd53a47",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v21.0/{{ $env.WHATSAPP_PHONE_NUMBER_ID }}/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.WHATSAPP_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({ messaging_product: \"whatsapp\", to: $('Extraer Datos').first().json.phone, type: \"text\", text: { body: $('Filtro rápido').first().json.respuesta_rapida } }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        816,
+        2128
+      ],
+      "id": "23ebfae5-ed5c-4cc2-ac9d-942b9fa74a1b",
+      "name": "Enviar respuesta rapida"
+    }
+  ],
+  "connections": {
+    "Webhook WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "¿Es verificación?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Es verificación?": {
+      "main": [
+        [
+          {
+            "node": "Responder Verificacion",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "OK inmediato Meta",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Extraer Datos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extraer Datos": {
+      "main": [
+        [
+          {
+            "node": "Filtro rápido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Es media?": {
+      "main": [
+        [
+          {
+            "node": "Enviar resp media",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Buscar log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar resp media": {
+      "main": [
+        [
+          {
+            "node": "Responder OK media",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar log": {
+      "main": [
+        [
+          {
+            "node": "¿Ya procesado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Ya procesado?": {
+      "main": [
+        [
+          {
+            "node": "Registrar en logs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar en logs": {
+      "main": [
+        [
+          {
+            "node": "Get row(s) in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s) in sheet": {
+      "main": [
+        [
+          {
+            "node": "¿Usuario nuevo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Usuario nuevo?": {
+      "main": [
+        [
+          {
+            "node": "Generar código referido",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Verificar acceso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Crear usuario nuevo": {
+      "main": [
+        [
+          {
+            "node": "Onboarding inicio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Onboarding inicio": {
+      "main": [
+        [
+          {
+            "node": "Enviar bienvenida",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar bienvenida": {
+      "main": [
+        [
+          {
+            "node": "Responder OK onboarding",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verificar acceso": {
+      "main": [
+        [
+          {
+            "node": "¿Tiene acceso?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Tiene acceso?": {
+      "main": [
+        [
+          {
+            "node": "Leer conversaciones",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Enviar msg pago",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar msg pago": {
+      "main": [
+        [
+          {
+            "node": "Responder OK sin acceso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer conversaciones": {
+      "main": [
+        [
+          {
+            "node": "Filtrar historial 45min",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filtrar historial 45min": {
+      "main": [
+        [
+          {
+            "node": "Caché clasificación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Caché clasificación": {
+      "main": [
+        [
+          {
+            "node": "Clasificar tema",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clasificar tema": {
+      "main": [
+        [
+          {
+            "node": "Armar prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar prompt": {
+      "main": [
+        [
+          {
+            "node": "Message a Model",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "¿Generar documento Plus?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a Model": {
+      "main": [
+        [
+          {
+            "node": "Responder Web",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Actualizar usuario post-respuesta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook Web": {
+      "main": [
+        [
+          {
+            "node": "Clasificar tema",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Actualizar usuario post-respuesta": {
+      "main": [
+        [
+          {
+            "node": "Guardar mensaje usuario",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar mensaje usuario": {
+      "main": [
+        [
+          {
+            "node": "Guardar mensaje agente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar mensaje agente": {
+      "main": [
+        [
+          {
+            "node": "Enviar respuesta WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar respuesta WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "Responder OK a Meta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Generar documento Plus?": {
+      "main": [
+        [
+          {
+            "node": "Preparar documento Plus",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar documento Plus": {
+      "main": [
+        [
+          {
+            "node": "Generar documento (HTTP)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generar documento (HTTP)": {
+      "main": [
+        [
+          {
+            "node": "Enviar documento WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generar código referido": {
+      "main": [
+        [
+          {
+            "node": "Crear usuario nuevo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filtro rápido": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "¿Es media?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Enviar respuesta rapida",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
